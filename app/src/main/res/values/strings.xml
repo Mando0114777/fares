@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">فارس</string>
+    <string name="widget_name">مواقيت الصلاة — فارس</string>
+    <string name="widget_description">التاريخ الهجري وكم متبقي على الصلاة القادمة، دائمًا أعلى الشاشة الرئيسية.</string>
+</resources>

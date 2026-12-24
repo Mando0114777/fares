@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- gold ring -->
+    <path android:fillColor="#00000000"
+        android:pathData="M54,12 a42,42 0 1,0 0.1,0 M54,17 a37,37 0 1,1 -0.1,0"
+        android:strokeWidth="2" android:strokeColor="#E4C35A"/>
+    <!-- crescent above mushaf -->
+    <path android:fillColor="#F2D98C"
+        android:pathData="M59,20 A9,9 0 1,0 64,35 A7.2,7.2 0 1,1 59,20 Z"/>
+    <!-- open mushaf cover -->
+    <path android:fillColor="#B98A2F"
+        android:pathData="M54,44 C46,38 34,36 24,39 L24,78 C34,75 46,77 54,83 C62,77 74,75 84,78 L84,39 C74,36 62,38 54,44 Z"/>
+    <!-- pages -->
+    <path android:fillColor="#FFF6DE"
+        android:pathData="M54,47 C47,42 36,40 28,42 L28,74 C36,72 47,74 54,79 C61,74 72,72 80,74 L80,42 C72,40 61,42 54,47 Z"/>
+    <!-- center spine -->
+    <path android:fillColor="#D9B45C"
+        android:pathData="M52.8,47 L55.2,47 L55.2,79 L52.8,79 Z"/>
+    <!-- text lines -->
+    <path android:fillColor="#0D5C43"
+        android:pathData="M33,50 L48,52 L48,55 L33,53 Z M33,58 L48,60 L48,63 L33,61 Z M33,66 L48,68 L48,71 L33,69 Z M60,52 L75,50 L75,53 L60,55 Z M60,60 L75,58 L75,61 L60,63 Z M60,68 L75,66 L75,69 L60,71 Z"/>
+    <!-- bookmark ribbon -->
+    <path android:fillColor="#C0392B"
+        android:pathData="M66,76 L71,76 L71,88 L68.5,85 L66,88 Z"/>
+</vector>
