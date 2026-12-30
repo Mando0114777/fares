@@ -89,18 +89,7 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
             }
 
             AdhanScheduler.ACTION_RESTORE_RINGER -> {
-                runCatching {
-                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
-                        as NotificationManager
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                        !nm.isNotificationPolicyAccessGranted
-                    ) return@runCatching
-                    val audio = context.getSystemService(Context.AUDIO_SERVICE)
-                        as android.media.AudioManager
-                    val previous = context.getSharedPreferences("ringer", Context.MODE_PRIVATE)
-                        .getInt("previous_mode", android.media.AudioManager.RINGER_MODE_NORMAL)
-                    audio.ringerMode = previous
-                }
+                RingerRestore.restoreIfSilenced(context)
             }
 
             AdhanScheduler.ACTION_REMINDER -> {
@@ -171,17 +160,7 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
         // السابق لنعيده كما كان لا «طبيعي» دائمًا.
         if (prayerKey != "SUNRISE" &&
             AppSettings.bool(context, "silent_prayer", false)) {
-            runCatching {
-                // بلا إذن «عدم الإزعاج» لا يُعدَّل الرنين (يفشل بصمت في أندرويد).
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                    !manager.isNotificationPolicyAccessGranted
-                ) return@runCatching
-                val audio = context.getSystemService(Context.AUDIO_SERVICE)
-                    as android.media.AudioManager
-                context.getSharedPreferences("ringer", Context.MODE_PRIVATE).edit()
-                    .putInt("previous_mode", audio.ringerMode).apply()
-                audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
-            }
+            RingerRestore.silenceForPrayer(context)
         }
         // قنوات هادئة جديدة: الإشعار ما يجلسش أعلى الشاشة (heads-up)،
         // والصوت نفسه يشتغل من المشغل. القنوات القديمة العالية لا تنخفض أهميتها.

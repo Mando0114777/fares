@@ -76,7 +76,7 @@ class PersistentPrayerService : Service() {
             runCatching {
                 val prefs = PreferencesManager(this@PersistentPrayerService)
                     .preferencesFlow.first()
-                PersistentPrayerNotification.refresh(this@PersistentPrayerService, prefs)
+                PersistentPrayerNotification.refresh(this@PersistentPrayerService, prefs, startService = false)
             }
         }
     }

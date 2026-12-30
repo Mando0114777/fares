@@ -130,6 +130,9 @@ object AdhanScheduler {
 
     /** إلغاء كل منبهات التطبيق عند إيقاف التنبيهات أو العمل في الخلفية. */
     fun cancelAllAlarms(context: Context) {
+        // استعادة وضع الصوت أولًا قبل إلغاء منبهات الاستعادة،
+        // حتى لا يبقى الهاتف صامتًا بعد إطفاء التنبيهات.
+        RingerRestore.restoreIfSilenced(context)
         (1000..1005).forEach { cancelAlarm(context, it, ACTION_ADHAN_ALARM) }
         (2000..2005).forEach { cancelAlarm(context, it, ACTION_PRE_PRAYER_ALARM) }
         cancelAlarm(context, 3000, ACTION_HOURLY_DHIKR)
@@ -192,7 +195,11 @@ object AdhanScheduler {
                 )
                 alarmManager.cancel(prePending)
                 cancelAlarm(context, 5000 + key.ordinal, ACTION_REMINDER)
-                cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                // قبل إلغاء منبه الاستعادة: لو الهاتف صامت بسبنا نعيد صوته.
+                RingerRestore.restoreIfOverdue(context)
+                if (!RingerRestore.isActive(context)) {
+                    cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                }
                 return@forEach
             }
 
@@ -235,8 +242,12 @@ object AdhanScheduler {
             if (!key.isObligatory || !AppSettings.bool(context, "iqama_notif", false)) {
                 cancelAlarm(context, 5000 + key.ordinal, ACTION_REMINDER)
             }
-            // صامت أثناء الصلاة: إعادة الصوت بعد نصف ساعة
-            if (key.isObligatory && AppSettings.bool(context, "silent_prayer", false)) {
+            // صامت أثناء الصلاة: إعادة الصوت بعد نصف ساعة.
+            // لو الهاتف صامت الآن بسبنا فمنبه الاستعادة القائم يخص
+            // الصلاة الحالية؛ لا نستبدله بمنبه الغد وإلا بقي صامتًا.
+            RingerRestore.restoreIfOverdue(context)
+            if (key.isObligatory && AppSettings.bool(context, "silent_prayer", false) &&
+                !RingerRestore.isActive(context)) {
                 val restorePending = PendingIntent.getBroadcast(
                     context, 5200 + key.ordinal,
                     Intent(context, AdhanNotificationReceiver::class.java).apply {
@@ -251,7 +262,14 @@ object AdhanScheduler {
             }
 
             if (!key.isObligatory || !AppSettings.bool(context, "silent_prayer", false)) {
-                cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                // إطفاء الميزة أثناء الصمت: استعادة الصوت قبل إلغاء المنبه.
+                if (key.isObligatory &&
+                    !AppSettings.bool(context, "silent_prayer", false)) {
+                    RingerRestore.restoreIfSilenced(context)
+                }
+                if (!RingerRestore.isActive(context)) {
+                    cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                }
             }
             // Pre-prayer reminder before each obligatory prayer:
             // "اقتربت صلاة العصر — باقي ربع ساعة"

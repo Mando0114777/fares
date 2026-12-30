@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.noorDataStore by preferencesDataStore(name = "noor_preferences")
@@ -143,6 +144,21 @@ class PreferencesManager(private val context: Context) {
     }
 
 
+
+    /** ترحيل معرفات مفضلة الأحاديث القديمة مرة واحدة عند فتح التطبيق. */
+    suspend fun migrateFavoriteHadithIds() {
+        val current = preferencesFlowFirstFavoriteIds()
+        val migrated = DataRepository.migrateLegacyHadithFavoriteIds(context, current)
+        if (migrated != current) {
+            context.noorDataStore.edit { prefs ->
+                prefs[Keys.FAVORITE_HADITHS] = migrated.joinToString(",")
+            }
+        }
+    }
+
+    private suspend fun preferencesFlowFirstFavoriteIds(): Set<String> =
+        context.noorDataStore.data.first()[Keys.FAVORITE_HADITHS]
+            ?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
     suspend fun toggleFavoriteHadith(id: String) {
         context.noorDataStore.edit { prefs ->

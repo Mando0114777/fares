@@ -84,8 +84,9 @@ fun HadithScreen(
         val collectionId = item.id.substringBefore('_')
         val legacy = collectionId + "_" + item.numberLabel
         if (legacy in favoriteIds) return legacy
-        val legacyTruncated = collectionId + "_" + item.numberLabel.substringBefore('.')
-        if (legacyTruncated in favoriteIds) return legacyTruncated
+        // لا مطابقة بالرقم المقطوع: 402 غير 402.2، وخلطهما كان
+        // يجعل حديثين مختلفين مفضلة واحدة. الترحيل الدقيق في
+        // DataRepository.migrateLegacyHadithFavoriteIds.
         return item.id
     }
     fun isFavorite(item: HadithItem): Boolean = favoriteKey(item) in favoriteIds

@@ -268,7 +268,7 @@ object PersistentPrayerNotification {
      * تحديث اللقطة وتشغيل الخدمة الثابتة. يُستدعى عند فتح التطبيق وتغير
      * الموقع/الإعدادات وبعد إعادة التشغيل وعند دخول كل صلاة.
      */
-    fun refresh(context: Context, preferences: AppPreferences) {
+    fun refresh(context: Context, preferences: AppPreferences, startService: Boolean = true) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
         if (!enabled(context)) {
@@ -280,7 +280,9 @@ object PersistentPrayerNotification {
         ensureChannel(manager)
         // إظهار فوري حتى لو تأخرت الخدمة، ثم الخدمة تثبّته وتحدّثه.
         runCatching { manager.notify(NOTIF_ID, buildNotification(context)) }
-        PersistentPrayerService.start(context)
+        // الخدمة نفسها تستدعي refresh بتحديث الإشعار فقط؛ لو أعادت تشغيل
+        // نفسها هنا لدخلت حلقة onStartCommand -> refresh -> start بلا نهاية.
+        if (startService) PersistentPrayerService.start(context)
         scheduleRefresh(context, snap.targetMillis + 60_000L)
     }
 

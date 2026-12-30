@@ -318,6 +318,14 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefsManager = (application as NoorApplication).preferencesManager
+        // ترحيل مفضلة الأحاديث القديمة للمعرفات الحالية دون فقدانها.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { prefsManager.migrateFavoriteHadithIds() }
+            // لو فات موعد استعادة صوت الصلاة نعيده فور فتح التطبيق.
+            runCatching {
+                com.noor.islamic.prayer.RingerRestore.restoreIfOverdue(this@MainActivity)
+            }
+        }
         // إذن الإشعارات يُطلب في خطوة البداية لا قبلها؛ والموقع التلقائي
         // عند كل فتح لوضع السفر فقط حتى لا يتجاوز اختيار المدينة اليدوي.
         val travelMode = getSharedPreferences("travel", MODE_PRIVATE)

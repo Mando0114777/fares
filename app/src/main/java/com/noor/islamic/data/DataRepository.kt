@@ -54,6 +54,30 @@ object DataRepository {
         hadithCache[col.id] = out
         return out
     }
+    /**
+     * ترحيل مفضلة الأحاديث من معرفات النسخ القديمة
+     * (bukhari_402) إلى الحالية (bukhari_402_402) بمطابقة رقم
+     * الحديث الدقيق كما هو، بما فيه الكسري (402.2). الرقم الصحيح
+     * وحده لا يطابق الكسري حتى لا تختلط أحاديث مختلفة. المعرف
+     * غير المعروف يبقى كما هو فلا تضيع مفضلة.
+     */
+    fun migrateLegacyHadithFavoriteIds(
+        context: Context,
+        ids: Set<String>
+    ): Set<String> {
+        val legacyPattern = Regex("^(bukhari|muslim|nawawi|qudsi)_(\\d+(?:\\.\\d+)?)$")
+        if (ids.none { legacyPattern.matches(it) }) return ids
+        val byLegacy = HashMap<String, String>()
+        for (col in hadithCollections) {
+            for (item in hadiths(context, col.id)) {
+                byLegacy[col.id + "_" + item.numberLabel] = item.id
+            }
+        }
+        return ids.mapTo(LinkedHashSet()) { id ->
+            if (legacyPattern.matches(id)) byLegacy[id] ?: id else id
+        }
+    }
+
     /** البسملة كما هي في نص المصحف المدمج، تُعرض سطرًا لوحدها قبل آيات السورة. */
     const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
 
