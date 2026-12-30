@@ -75,7 +75,7 @@ fun NoorSurfaceCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val extra = LocalNoorColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
             .clip(shape)

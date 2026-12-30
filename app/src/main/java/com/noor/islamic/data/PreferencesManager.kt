@@ -16,7 +16,6 @@ class PreferencesManager(private val context: Context) {
 
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("dark_mode")
-        val LANGUAGE = stringPreferencesKey("language")
         val GENDER = stringPreferencesKey("gender")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val CITY_ID = stringPreferencesKey("city_id")
@@ -29,6 +28,7 @@ class PreferencesManager(private val context: Context) {
         val CUSTOM_ADHAN_URI = stringPreferencesKey("custom_adhan_uri")
         val LAST_SURAH_ID = intPreferencesKey("last_surah_id")
         val LAST_AYAH = intPreferencesKey("last_ayah")
+        val BOOKMARK_PAGE = intPreferencesKey("bookmark_page")
         val FAVORITE_HADITHS = stringPreferencesKey("favorite_hadith_ids")
         fun adhanMode(key: PrayerKey) = stringPreferencesKey("adhan_mode_${key.name}")
     }
@@ -42,7 +42,6 @@ class PreferencesManager(private val context: Context) {
 
         AppPreferences(
             isDarkMode = prefs[Keys.DARK_MODE] ?: false,
-            language = prefs[Keys.LANGUAGE],
             gender = prefs[Keys.GENDER],
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
             cityId = prefs[Keys.CITY_ID] ?: "riyadh",
@@ -51,10 +50,15 @@ class PreferencesManager(private val context: Context) {
             autoCityName = prefs[Keys.AUTO_CITY_NAME],
             autoDistrict = prefs[Keys.AUTO_DISTRICT],
             autoCountry = prefs[Keys.AUTO_COUNTRY],
-            muadhinVoiceId = prefs[Keys.MUADHIN_VOICE_ID] ?: MuadhinVoice.VOICE1.id,
+            muadhinVoiceId = prefs[Keys.MUADHIN_VOICE_ID]
+                ?.takeIf { it == "custom" || MuadhinVoice.entries.any { v -> v.id == it } }
+                ?: MuadhinVoice.MAKKAH.id,
             customAdhanUri = prefs[Keys.CUSTOM_ADHAN_URI],
             lastReadSurahId = prefs[Keys.LAST_SURAH_ID] ?: 1,
             lastReadAyah = prefs[Keys.LAST_AYAH] ?: 1,
+            bookmarkPage = prefs[Keys.BOOKMARK_PAGE]?.takeIf { it in 1..604 },
+            hasLegacyBookmark = prefs[Keys.BOOKMARK_PAGE] == null &&
+                (prefs.contains(Keys.LAST_SURAH_ID) || prefs.contains(Keys.LAST_AYAH)),
             favoriteHadithIds = prefs[Keys.FAVORITE_HADITHS]
                 ?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
             adhanModes = modes
@@ -67,10 +71,6 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setOnboardingDone(done: Boolean) {
         context.noorDataStore.edit { it[Keys.ONBOARDING_DONE] = done }
-    }
-
-    suspend fun setLanguage(language: String) {
-        context.noorDataStore.edit { it[Keys.LANGUAGE] = language }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
@@ -120,6 +120,25 @@ class PreferencesManager(private val context: Context) {
         context.noorDataStore.edit {
             it[Keys.LAST_SURAH_ID] = surahId
             it[Keys.LAST_AYAH] = ayahNumber
+        }
+    }
+
+    /**
+     * حفظ صفحة المصحف أو إلغاء حفظها. عند الحفظ تُحدَّث علامة الآية القديمة
+     * لأول آية في الصفحة لتوافق باقي الشاشات، وعند الإلغاء تُمسح العلامتان
+     * حتى لا تعود علامة قديمة للظهور.
+     */
+    suspend fun setBookmarkPage(page: Int?, surahId: Int, firstAyahNumber: Int) {
+        context.noorDataStore.edit {
+            if (page == null) {
+                it[Keys.BOOKMARK_PAGE] = 0
+                it.remove(Keys.LAST_SURAH_ID)
+                it.remove(Keys.LAST_AYAH)
+            } else {
+                it[Keys.BOOKMARK_PAGE] = page.coerceIn(1, 604)
+                it[Keys.LAST_SURAH_ID] = surahId
+                it[Keys.LAST_AYAH] = firstAyahNumber
+            }
         }
     }
 

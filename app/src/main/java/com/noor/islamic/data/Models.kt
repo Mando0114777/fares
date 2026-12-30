@@ -6,16 +6,15 @@ enum class MuadhinVoice(
     val location: String,
     val rawResName: String
 ) {
-    VOICE1("voice1", "المؤذن الأول", "صوت أذان ١", "adhan_1"),
+    MAKKAH("makkah", "أذان مكة", "المسجد الحرام", "adhan_makkah"),
+    MADINAH("madinah", "أذان المدينة", "المسجد النبوي", "adhan_madinah"),
     VOICE2("voice2", "المؤذن الثاني", "صوت أذان ٢", "adhan_2"),
     VOICE3("voice3", "المؤذن الثالث", "صوت أذان ٣", "adhan_3"),
     VOICE4("voice4", "المؤذن الرابع", "صوت أذان ٤", "adhan_4"),
-    VOICE5("voice5", "المؤذن الخامس", "صوت أذان ٥", "adhan_5"),
-    VOICE6("voice6", "المؤذن السادس", "صوت أذان ٦", "adhan_6"),
-    VOICE7("voice7", "المؤذن السابع", "صوت أذان ٧", "adhan_7");
+    VOICE6("voice6", "المؤذن السادس", "صوت أذان ٦", "adhan_6");
 
     companion object {
-        fun fromId(id: String): MuadhinVoice = entries.firstOrNull { it.id == id } ?: VOICE1
+        fun fromId(id: String): MuadhinVoice = entries.firstOrNull { it.id == id } ?: MAKKAH
     }
 }
 
@@ -107,6 +106,7 @@ data class DhikrCategory(
 
 data class HadithItem(
     val id: String,
+    val numberLabel: String,
     val text: String,
     val category: String,
     val collection: String,
@@ -121,7 +121,6 @@ data class HadithCollection(
 
 data class AppPreferences(
     val isDarkMode: Boolean = false,
-    val language: String? = null,
     val gender: String? = null,
     val onboardingDone: Boolean = false,
     val cityId: String = "riyadh",
@@ -130,10 +129,14 @@ data class AppPreferences(
     val autoCityName: String? = null,
     val autoDistrict: String? = null,
     val autoCountry: String? = null,
-    val muadhinVoiceId: String = MuadhinVoice.VOICE1.id,
+    val muadhinVoiceId: String = MuadhinVoice.MAKKAH.id,
     val customAdhanUri: String? = null,
     val lastReadSurahId: Int = 1,
     val lastReadAyah: Int = 1,
+    // علامة المصحف بالصفحة لا بالآية؛ null يعني لا صفحة محفوظة.
+    val bookmarkPage: Int? = null,
+    // علامة آية من نسخة قديمة لم تُحوَّل بعد إلى صفحتها.
+    val hasLegacyBookmark: Boolean = false,
     val favoriteHadithIds: Set<String> = emptySet(),
     val adhanModes: Map<PrayerKey, AdhanAlertMode> = PrayerKey.entries.associateWith {
         if (it == PrayerKey.SUNRISE) AdhanAlertMode.SILENT else AdhanAlertMode.ADHAN

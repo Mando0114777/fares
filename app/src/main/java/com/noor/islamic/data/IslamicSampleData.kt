@@ -57,11 +57,26 @@ object IslamicSampleData {
         val lon = preferences.autoLongitude
         return if (lat != null && lon != null) {
             val cityName = preferences.autoCityName ?: base.name
+            val nearest = nearestCity(lat, lon)
+            val dLat = Math.toRadians(nearest.latitude - lat)
+            val dLon = Math.toRadians(nearest.longitude - lon)
+            val hav = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+                kotlin.math.cos(Math.toRadians(lat)) *
+                kotlin.math.cos(Math.toRadians(nearest.latitude)) *
+                kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+            val distanceKm = 6371.0 * 2 * kotlin.math.asin(kotlin.math.sqrt(hav))
+            val deviceZone = java.util.TimeZone.getDefault()
             base.copy(
                 name = preferences.autoDistrict?.let { "حي $it، $cityName" } ?: cityName,
                 country = preferences.autoCountry ?: base.country,
                 latitude = lat,
-                longitude = lon
+                longitude = lon,
+                // الموقع التلقائي بتوقيت الجهاز نفسه، لا توقيت أقرب مدينة عربية؛
+                // وخارج نطاق المدن المعروفة طريقة رابطة العالم الإسلامي.
+                utcOffsetHours = deviceZone.getOffset(System.currentTimeMillis()) / 3600000.0,
+                method = if (distanceKm <= 500.0) nearest.method
+                    else CalculationMethod.MWL,
+                timeZoneId = deviceZone.id
             )
         } else base
     }

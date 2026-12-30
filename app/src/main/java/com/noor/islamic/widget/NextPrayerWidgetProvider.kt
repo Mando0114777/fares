@@ -65,7 +65,7 @@ class NextPrayerWidgetProvider : AppWidgetProvider() {
         ) {
             PrayerTimeCalculator.use24HourFormat = AppSettings.use24Hour(context)
             val schedule = AppSettings.schedule(context, city)
-            val (nextKey, nextMins, remainingSec) = PrayerTimeCalculator.getNextPrayer(schedule)
+            val (nextKey, _, remainingSec) = PrayerTimeCalculator.getNextPrayer(schedule)
 
             val launchIntent = PendingIntent.getActivity(
                 context,
@@ -94,8 +94,8 @@ class NextPrayerWidgetProvider : AppWidgetProvider() {
 
             for (id in widgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_next_prayer).apply {
-                    setTextViewText(R.id.widget_city, "فارس • ${city.name}")
-                    setTextViewText(R.id.widget_prayer_name, "صلاة ${nextKey.label}")
+                    setTextViewText(R.id.widget_city, "محراب • ${city.name}")
+                    setTextViewText(R.id.widget_prayer_name, "متبقي على صلاة ${nextKey.label}")
                     setTextViewText(R.id.widget_hijri, hijriText)
                     val nowCal = java.util.Calendar.getInstance(
                         java.util.TimeZone.getTimeZone(city.timeZoneId)
@@ -116,7 +116,6 @@ class NextPrayerWidgetProvider : AppWidgetProvider() {
                     if (android.os.Build.VERSION.SDK_INT >= 24) {
                         setChronometerCountDown(R.id.widget_countdown, true)
                     }
-                    setTextViewText(R.id.widget_prayer_time, PrayerTimeCalculator.formatMinutes(nextMins))
                     setOnClickPendingIntent(R.id.widget_root, launchIntent)
                 }
                 manager.updateAppWidget(id, views)

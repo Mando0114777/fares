@@ -18,6 +18,8 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import android.widget.Toast
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,73 +53,57 @@ import com.noor.islamic.ui.theme.QuranFontFamily
 @Composable
 fun HadithScreen(
     favoriteIds: Set<String>,
-    onToggleFavorite: (String) -> Unit,
-    language: String = "ar"
+    onToggleFavorite: (String) -> Unit
 ) {
     val extra = LocalNoorColors.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var selectedCollection by remember { mutableStateOf(DataRepository.hadithCollections[0].id) }
-    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var selectedCollection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DataRepository.hadithCollections[0].id) }
+    var showFavoritesOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var loaded by remember { mutableStateOf<List<HadithItem>>(emptyList()) }
-    // ترجمة معاني الأحاديث تحت الأصل العربي من طبعات fawazahmed0/hadith-api
-    // المعروفة (إنجليزي/أردو/فرنسي/روسي للصحيحين، إنجليزي/فرنسي للنووية
-    // والقدسية). الإسبانية والبرتغالية والصينية لا طبعة موثقة لها في المصدر،
-    // فتظهر ملحوظة صريحة ويبقى الأصل العربي، بلا ترجمة آلية.
-    val editionPrefix = mapOf(
-        "en" to "eng", "ur" to "urd", "fr" to "fra", "ru" to "rus")[language]
-    val editionAvailable = editionPrefix != null &&
-        (selectedCollection == "bukhari" || selectedCollection == "muslim" ||
-            language == "en" || language == "fr")
-    var translations by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var translationState by remember { mutableStateOf("") }
-    LaunchedEffect(selectedCollection, language) {
-        translations = emptyMap()
-        if (language == "ar") { translationState = ""; return@LaunchedEffect }
-        if (!editionAvailable) { translationState = "unavailable"; return@LaunchedEffect }
-        translationState = "loading"
-        val edition = editionPrefix + "-" + selectedCollection
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val cache = java.io.File(context.filesDir, "hadith-tr/$edition.min.json")
-                val json = if (cache.exists() && cache.length() > 0) cache.readText()
-                else {
-                    val conn = java.net.URL(
-                        "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/$edition.min.json"
-                    ).openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 15000; conn.readTimeout = 30000
-                    val text = conn.inputStream.bufferedReader().readText()
-                    cache.parentFile?.mkdirs(); cache.writeText(text)
-                    text
+    // الأحاديث بالعربية فقط؛ لا اختيار لغة واجهة ولا ترجمة مرتبطة به.
+    LaunchedEffect(selectedCollection, showFavoritesOnly) {
+        loaded = withContext(Dispatchers.IO) {
+            if (showFavoritesOnly) {
+                DataRepository.hadithCollections.flatMap {
+                    DataRepository.hadiths(context, it.id)
                 }
-                val arr = org.json.JSONObject(json).getJSONArray("hadiths")
-                val map = HashMap<Int, String>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val num = o.optInt("hadithnumber", -1)
-                    val text = o.optString("text").trim()
-                    if (num > 0 && text.isNotEmpty() && !map.containsKey(num))
-                        map[num] = text
-                }
-                map
-            }.getOrNull()
+            } else {
+                DataRepository.hadiths(context, selectedCollection)
+            }
         }
-        if (result.isNullOrEmpty()) translationState = "error"
-        else { translations = result; translationState = "ok" }
     }
-    LaunchedEffect(selectedCollection) {
-        loaded = withContext(Dispatchers.IO) { DataRepository.hadiths(context, selectedCollection) }
+    var visibleCount by remember(selectedCollection, query, showFavoritesOnly) {
+        mutableStateOf(100)
     }
-    val filtered = remember(query, loaded, favoriteIds, showFavoritesOnly) {
+    // توافق مع مفضلة النسخ القديمة بصيغة bukhari_402 قبل صيغة
+    // bukhari_<index>_402.2 الحالية، حتى لا تختفي مفضلة محفوظة.
+    fun favoriteKey(item: HadithItem): String {
+        if (item.id in favoriteIds) return item.id
+        val collectionId = item.id.substringBefore('_')
+        val legacy = collectionId + "_" + item.numberLabel
+        if (legacy in favoriteIds) return legacy
+        val legacyTruncated = collectionId + "_" + item.numberLabel.substringBefore('.')
+        if (legacyTruncated in favoriteIds) return legacyTruncated
+        return item.id
+    }
+    fun isFavorite(item: HadithItem): Boolean = favoriteKey(item) in favoriteIds
+    val filteredAll = remember(query, loaded, favoriteIds, showFavoritesOnly) {
+        fun normalize(text: String) = normalizeIndexQuery(text)
+            .replace('ؤ', 'و').replace('ئ', 'ي')
+        val q = normalize(query)
         loaded.filter { item ->
-            (!showFavoritesOnly || item.id in favoriteIds) &&
-            (query.isBlank() || item.text.contains(query.trim()))
-        }.take(300)
+            (!showFavoritesOnly || isFavorite(item)) &&
+                (q.isBlank() || normalize(item.text).contains(q) ||
+                    normalize(item.numberLabel) == q ||
+                    normalize(item.collection).contains(q))
+        }
     }
+    val filtered = filteredAll.take(visibleCount)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = androidx.compose.runtime.saveable.rememberSaveable(key = "HadithScreen-list-1", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -127,7 +113,7 @@ fun HadithScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                placeholder = { Text("ابحث في الأحاديث الشريفة...") },
+                placeholder = { Text("ابحث برقم الحديث أو كلمات منه...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true
             )
@@ -156,30 +142,6 @@ fun HadithScreen(
             }
         }
 
-        if (language != "ar") {
-            item {
-                NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = when (translationState) {
-                            "loading" -> "…"
-                            "ok" -> com.noor.islamic.ui.I18n.tr(language,
-                                "Translation of meanings below the Arabic original • Source: fawazahmed0/hadith-api editions",
-                                "ترجمة المعاني تحت الأصل العربي")
-                            "unavailable" -> com.noor.islamic.ui.I18n.tr(language,
-                                "No verified translation edition is available for this language/collection in our source yet; the Arabic original remains. No machine translation is used.",
-                                "لا توجد طبعة ترجمة موثقة لهذه اللغة/المجموعة في مصدرنا بعد؛ يبقى الأصل العربي، وبلا ترجمة آلية.")
-                            else -> com.noor.islamic.ui.I18n.tr(language,
-                                "Translation could not be loaded (internet needed first time, then cached). The Arabic original remains.",
-                                "تعذر تحميل الترجمة (تحتاج إنترنت أول مرة ثم تُحفظ). يبقى الأصل العربي.")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            }
-        }
-
         if (filtered.isEmpty()) {
             item {
                 NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
@@ -193,7 +155,7 @@ fun HadithScreen(
             }
         } else {
             items(filtered, key = { it.id }) { hadith ->
-                val isFav = hadith.id in favoriteIds
+                val isFav = isFavorite(hadith)
                 NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -213,16 +175,6 @@ fun HadithScreen(
                             lineHeight = 34.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val hadithNumber = hadith.id.substringAfterLast("_").toIntOrNull()
-                        val translation = hadithNumber?.let { translations[it] }
-                        if (translation != null) {
-                            Text(
-                                text = translation,
-                                fontSize = 16.sp,
-                                lineHeight = 26.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         HorizontalDivider(color = extra.border)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -236,7 +188,7 @@ fun HadithScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
-                                    onClick = { onToggleFavorite(hadith.id) },
+                                    onClick = { onToggleFavorite(favoriteKey(hadith)) },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
@@ -252,14 +204,49 @@ fun HadithScreen(
                                 OutlinedButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString("«${hadith.text}» — ${hadith.source}"))
+                                        Toast.makeText(context, "تم نسخ الحديث", Toast.LENGTH_SHORT).show()
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ الحديث", modifier = Modifier.size(16.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val share = android.content.Intent(
+                                            android.content.Intent.ACTION_SEND
+                                        ).apply {
+                                            type = "text/plain"
+                                            putExtra(
+                                                android.content.Intent.EXTRA_TEXT,
+                                                "«${hadith.text}» — ${hadith.source}"
+                                            )
+                                        }
+                                        context.startActivity(
+                                            android.content.Intent.createChooser(share, "مشاركة حديث")
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "مشاركة الحديث", modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
+                    }
+                }
+            }
+            if (filteredAll.size > filtered.size) {
+                item {
+                    OutlinedButton(
+                        onClick = { visibleCount += 100 },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            "عرض المزيد • الظاهر ${toArabicDigits(filtered.size)} من " +
+                                toArabicDigits(filteredAll.size)
+                        )
                     }
                 }
             }

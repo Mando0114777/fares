@@ -10,10 +10,13 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
@@ -51,7 +54,11 @@
                 <action android:name="com.noor.islamic.ACTION_HOURLY_DHIKR" />
                 <action android:name="com.noor.islamic.ACTION_REMINDER" />
                 <action android:name="com.noor.islamic.ACTION_PERSISTENT_REFRESH" />
+                <action android:name="com.noor.islamic.ACTION_PERSISTENT_STOP" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -67,6 +74,15 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_prayer_widget_info" />
         </receiver>
+
+        <service
+            android:name=".prayer.PersistentPrayerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent next-prayer notification with countdown requested by the user" />
+        </service>
 
             <service
             android:name=".audio.AudioPlaybackService"

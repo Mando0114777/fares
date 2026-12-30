@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -59,51 +60,30 @@ fun SettingsScreen(
     onAutoLocate: () -> Unit,
     onSelectCity: (String) -> Unit,
     onOpenPrayerSettings: () -> Unit,
-    onSelectLanguage: (String) -> Unit = {},
-    onSettingsChanged: () -> Unit = {}
+    onSettingsChanged: () -> Unit = {},
+    focusNotifications: Boolean = false
 ) {
+    val context = LocalContext.current
     val voiceName = if (preferences.muadhinVoiceId == "custom") {
         "أذان من جوالك"
     } else {
         MuadhinVoice.entries.firstOrNull { it.id == preferences.muadhinVoiceId }?.displayName
-            ?: MuadhinVoice.VOICE1.displayName
+            ?: MuadhinVoice.MAKKAH.displayName
     }
 
+    // الجرس يفتح صفحة التنبيهات وإعداداتها مباشرة (بطاقة المؤذن والتنبيهات)
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(
+        key = "settings-list-$focusNotifications",
+        saver = LazyListState.Saver
+    ) {
+        LazyListState(firstVisibleItemIndex = if (focusNotifications) 2 else 0)
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        com.noor.islamic.ui.I18n.tr(
-                            preferences.language ?: "ar", "Language", "اللغة"),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(com.noor.islamic.ui.I18n.languages) { (code, name) ->
-                            FilterChip(
-                                selected = (preferences.language ?: "ar") == code,
-                                onClick = { onSelectLanguage(code) },
-                                label = { Text(name) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        com.noor.islamic.ui.I18n.tr(
-                            preferences.language ?: "ar", "Texts remain Arabic",
-                            "نصوص القرآن والأحاديث والأذكار تبقى بالعربية كما هي."),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
         item {
             NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -123,8 +103,8 @@ fun SettingsScreen(
                             Column {
                                 Text("الوضع الغامق", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    if (preferences.isDarkMode) "صفحة المصحف سوداء بنص أبيض"
-                                    else "صفحة المصحف كريمية بنص أسود",
+                                    if (preferences.isDarkMode) "زمردي ليلي هادئ بنص كريمي"
+                                    else "كريمي فاتح بنص أسود",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -153,7 +133,10 @@ fun SettingsScreen(
                         Column {
                             Text("الموقع والمدينة", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "${city.country}، ${city.name} • ${city.method.label}",
+                                "${city.country}، ${city.name} • " +
+                                (com.noor.islamic.data.CalculationMethod.entries.firstOrNull {
+                                    it.name == AppSettings.string(context, "calc_method", "")
+                                }?.label ?: city.method.label),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -181,9 +164,10 @@ fun SettingsScreen(
                         placeholder = { Text("ابحث باسم المدينة أو الدولة...") }
                     )
                     if (cityQuery.isNotBlank()) {
+                        val normalizedCityQuery = normalizeIndexQuery(cityQuery)
                         val results = IslamicSampleData.cities.filter {
-                            it.name.contains(cityQuery.trim()) ||
-                                it.country.contains(cityQuery.trim())
+                            normalizeIndexQuery(it.name).contains(normalizedCityQuery) ||
+                                normalizeIndexQuery(it.country).contains(normalizedCityQuery)
                         }
                         Spacer(Modifier.height(8.dp))
                         if (results.isEmpty()) {
@@ -270,7 +254,7 @@ fun SettingsScreen(
                             checked = remPrefs.getBoolean("pre_prayer_enabled", true),
                             onCheckedChange = { v ->
                                 remPrefs.edit().putBoolean("pre_prayer_enabled", v).apply()
-                                refresh++
+                                refresh++; onSettingsChanged()
                             }
                         )
                     }
@@ -280,14 +264,14 @@ fun SettingsScreen(
                                 selected = remPrefs.getInt("pre_prayer_minutes", 15) == mins,
                                 onClick = {
                                     remPrefs.edit().putInt("pre_prayer_minutes", mins).apply()
-                                    refresh++
+                                    refresh++; onSettingsChanged()
                                 },
                                 label = { Text("$mins دقيقة") }
                             )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    // ذكر كل ساعة إشعارًا نصيًا — تشغيل وأذكار وساعات
+                    // ذكر كل ساعة بصوت بشري — تشغيل وأذكار وساعات
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,7 +280,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("ذكر كل ساعة")
                             Text(
-                                "إشعار نصي بالذكر كل ساعة، " +
+                                "ذكر بصوت بشري كل ساعة، " +
                                     "تعمل دون إنترنت، ولا صوت مولد أبدًا",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -511,6 +495,7 @@ fun SettingsScreen(
                             onCheckedChange = { v ->
                                 travelPrefs.edit().putBoolean("enabled", v).apply()
                                 travelRefresh++
+                                if (v) onAutoLocate()
                             }
                         )
                     }
@@ -610,12 +595,56 @@ fun SettingsScreen(
                         "persistent_notif", true
                     )
                     Text(
-                        "اسحب الشاشة من فوق وهتلاقي الصلاة القادمة والمتبقي " +
-                            "والتاريخ الهجري على طول. لو ما ظهرش، فعّل إذن " +
-                            "إشعارات «فارس» من إعدادات الجوال.",
+                        "اسحب الشاشة من فوق وهتلاقي الصلاة القادمة ووقتها " +
+                            "والتاريخ الهجري وعدّادًا وشريط تقدم، مع زري " +
+                            "«الإعدادات» و«إيقاف». يبقى ثابتًا ما دام مفعّلًا.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // حالة إذن الإشعارات والقناة فعليًا، لا شرح عام فقط:
+                    // لو مغلق من إعدادات الهاتف يقال صراحة مع زر يفتح مكانه.
+                    val notifPerm =
+                        com.noor.islamic.prayer.PersistentPrayerNotification
+                            .permissionGranted(context)
+                    val notifChannelBlocked =
+                        com.noor.islamic.prayer.PersistentPrayerNotification
+                            .channelBlocked(context)
+                    if (!notifPerm || notifChannelBlocked) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (!notifPerm)
+                                "إذن إشعارات «محراب» مغلق من إعدادات الهاتف، " +
+                                    "لذلك لا يظهر الإشعار الدائم ولا تنبيهات الأذان."
+                            else
+                                "قناة «الصلاة القادمة» مغلقة من إعدادات الهاتف، " +
+                                    "لذلك لا يظهر الإشعار الدائم.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Button(onClick = {
+                            val intent = if (
+                                android.os.Build.VERSION.SDK_INT >=
+                                android.os.Build.VERSION_CODES.O
+                            ) {
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_APP_NOTIFICATION_SETTINGS
+                                ).putExtra(
+                                    android.provider.Settings.EXTRA_APP_PACKAGE,
+                                    context.packageName
+                                )
+                            } else {
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse(
+                                        "package:" + context.packageName
+                                    )
+                                )
+                            }
+                            runCatching { context.startActivity(intent) }
+                        }) { Text("فتح إعدادات إشعارات الهاتف") }
+                    }
                     SwitchRow("العمل في الخلفية", "background", true)
                     SwitchRow("حل مشاكل الأذان لبعض الأجهزة", "adhan_fix", false)
                     ChipsRow("نمط صوت الأذان", "adhan_sound_mode", "full",
@@ -706,7 +735,8 @@ fun SettingsScreen(
                             if (f.isDirectory) f.listFiles()?.sumOf { dirSize(it) } ?: 0
                             else f.length()
                         (dirSize(context.cacheDir) +
-                            dirSize(java.io.File(context.filesDir, "audio"))) / 1024
+                            dirSize(java.io.File(context.filesDir, "audio")) +
+                            dirSize(java.io.File(context.filesDir, "hadith-tr"))) / 1024
                     }
                     Text(
                         "البيانات المخزنة: " + cacheSize.toString() + " كيلوبايت (مؤقت وتلاوات محفوظة)",
@@ -716,6 +746,7 @@ fun SettingsScreen(
                         onClick = {
                             context.cacheDir.deleteRecursively()
                             java.io.File(context.filesDir, "audio").deleteRecursively()
+                            java.io.File(context.filesDir, "hadith-tr").deleteRecursively()
                             changed()
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -727,6 +758,38 @@ fun SettingsScreen(
                     SwitchRow("تنبيه الجمعة (سورة الكهف)", "friday_notif", true)
                     SwitchRow("تنبيهات الصيام (الاثنين والخميس)", "fasting_notif", false)
                     SwitchRow("صامت أثناء الصلاة", "silent_prayer", false)
+                    if (AppSettings.bool(context, "silent_prayer", false)) {
+                        val dndGranted = android.os.Build.VERSION.SDK_INT < 23 ||
+                            (context.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
+                                as android.app.NotificationManager)
+                                .isNotificationPolicyAccessGranted
+                        Text(
+                            if (dndGranted) {
+                                "إذن «عدم الإزعاج» ممنوح، فيُكتم الرنين وقت الصلاة " +
+                                    "ويعود بعده بنصف ساعة."
+                            } else {
+                                "يحتاج إذن «عدم الإزعاج» من إعدادات أندرويد، " +
+                                    "وبدونه لن يُعدَّل الرنين."
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!dndGranted) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.provider.Settings
+                                                    .ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("منح إذن عدم الإزعاج") }
+                        }
+                    }
                     SwitchRow("تنبيهات الفوائد وورد القرآن", "benefits_notif", true)
                 }
             }
@@ -763,7 +826,7 @@ fun SettingsScreen(
                                 android.widget.Toast.makeText(
                                     context,
                                     "اضغط مطولًا على الشاشة الرئيسية ثم اختر " +
-                                        "الأدوات المصغرة ثم فارس",
+                                        "الأدوات المصغرة ثم محراب",
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -788,9 +851,15 @@ fun SettingsScreen(
                             val favAyahs = context.getSharedPreferences(
                                 "favorite_ayahs", android.content.Context.MODE_PRIVATE
                             ).getString("ids", "")
-                            val backup = "نسخة فارس الاحتياطية\n" +
+                            val savedPage = com.noor.islamic.data.DataRepository
+                                .effectiveBookmarkPage(context, preferences)
+                            val backup = "نسخة محراب الاحتياطية\n" +
+                                "الصفحة المحفوظة: " +
+                                (savedPage?.toString() ?: "لا توجد") + "\n" +
                                 "مفضلة السور: " + favSurahs + "\n" +
-                                "مفضلة الآيات: " + favAyahs
+                                "مفضلة الآيات: " + favAyahs + "\n" +
+                                "مفضلة الأحاديث: " +
+                                preferences.favoriteHadithIds.joinToString(",")
                             val share = android.content.Intent(
                                 android.content.Intent.ACTION_SEND
                             ).apply {
@@ -799,7 +868,7 @@ fun SettingsScreen(
                             }
                             context.startActivity(
                                 android.content.Intent.createChooser(
-                                    share, "نسخ احتياطي — فارس"
+                                    share, "نسخ احتياطي — محراب"
                                 )
                             )
                         },
@@ -807,7 +876,7 @@ fun SettingsScreen(
                     ) { Text("نسخ احتياطي للمفضلة والعلامات") }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "عن التطبيق والمصادر: فارس صدقة جارية. المصحف بالرسم " +
+                        "عن التطبيق والمصادر: محراب صدقة جارية. المصحف بالرسم " +
                             "العثماني وخط حفص مجمع الملك فهد، التفسير الميسر، " +
                             "الأحاديث من البخاري ومسلم والأربعون النووية والقدسية، " +
                             "الأذكار من حصن المسلم، والمواقيت بحساب فلكي بموقعك. " +
@@ -824,7 +893,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "فارس • إصدار ٣.١٦\n" +
+                        "محراب • إصدار ٣.٣٨\n" +
                             "المصحف بخط مصحف المدينة (مجمع الملك فهد) وبالرسم العثماني مشكّلًا، " +
                             "وفهرس سور وأجزاء، وأحاديث مؤكدة، ومؤذن وأذكار وقبلة.\n" +
                             "صدقة جارية، تقبل الله منا ومنكم.",

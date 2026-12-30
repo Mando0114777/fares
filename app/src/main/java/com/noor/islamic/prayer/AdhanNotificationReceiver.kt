@@ -28,6 +28,10 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            PersistentPrayerNotification.ACTION_STOP -> {
+                PersistentPrayerNotification.stopFromNotification(context)
+            }
+
             PersistentPrayerNotification.ACTION_REFRESH -> {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -40,7 +44,10 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
                 }
             }
 
-            Intent.ACTION_BOOT_COMPLETED -> {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -56,30 +63,49 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
             AdhanScheduler.ACTION_HOURLY_DHIKR -> {
                 val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                 if (AdhanScheduler.hourlyEnabled(context) &&
-                    hour in AdhanScheduler.hourlyStartHour(context)..
+                    AdhanScheduler.hourInWindow(
+                        hour,
+                        AdhanScheduler.hourlyStartHour(context),
                         AdhanScheduler.hourlyEndHour(context)
+                    )
                 ) {
                     val selected = AdhanScheduler.hourlySelected(context)
-                    val (dhikr, _) = AdhanScheduler.hourlyAdhkar[
-                        selected[hour % selected.size]
+                    val absoluteHour = Calendar.getInstance()
+                        .get(Calendar.DAY_OF_YEAR) * 24 + hour
+                    val (dhikr, dhikrSound) = AdhanScheduler.hourlyAdhkar[
+                        selected[absoluteHour % selected.size]
                     ]
                     showHourlyDhikrNotification(context, dhikr)
-                    // إشعار نصي فقط: أُزيلت ملفات صوت الأذكار في 3.16
+                    // صوت بشري لذكر كل ساعة فقط (قرار أحمد 25 ديسمبر 2026)
+                    resolveRawSoundUri(context, dhikrSound)?.let { uri ->
+                        com.noor.islamic.audio.GlobalAudio.playQueue(
+                            context, listOf(uri.toString()),
+                            listOf(dhikr), 0, "ذكر الساعة", "محراب", -1,
+                            com.noor.islamic.audio.GlobalAudio.Kind.ALERT
+                        )
+                    }
                 }
                 AdhanScheduler.scheduleHourlyDhikr(context)
             }
 
             AdhanScheduler.ACTION_RESTORE_RINGER -> {
                 runCatching {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                        as NotificationManager
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !nm.isNotificationPolicyAccessGranted
+                    ) return@runCatching
                     val audio = context.getSystemService(Context.AUDIO_SERVICE)
                         as android.media.AudioManager
-                    audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+                    val previous = context.getSharedPreferences("ringer", Context.MODE_PRIVATE)
+                        .getInt("previous_mode", android.media.AudioManager.RINGER_MODE_NORMAL)
+                    audio.ringerMode = previous
                 }
             }
 
             AdhanScheduler.ACTION_REMINDER -> {
                 val title = intent.getStringExtra(AdhanScheduler.EXTRA_REMINDER_TITLE)
-                    ?: "فارس"
+                    ?: "محراب"
                 val body = intent.getStringExtra(AdhanScheduler.EXTRA_REMINDER_BODY) ?: ""
                 showReminderNotification(context, title, body)
                 AdhanScheduler.scheduleReminders(context)
@@ -92,19 +118,20 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
                 val mode = AdhanAlertMode.entries.firstOrNull { it.name == modeName }
                     ?: AdhanAlertMode.ADHAN
                 showPrePrayerNotification(context, label, mode)
-                // إشعار «اقتربت صلاة …» نصيًا فقط: أُزيلت ملفات صوت الأذكار في 3.16
+                // إشعار «اقتربت صلاة …» نصيًا هادئًا بلا صوت
             }
 
             AdhanScheduler.ACTION_ADHAN_ALARM -> {
                 val label = intent.getStringExtra(AdhanScheduler.EXTRA_PRAYER_LABEL) ?: "الصلاة"
-                val voiceId = intent.getStringExtra(AdhanScheduler.EXTRA_VOICE_ID) ?: MuadhinVoice.VOICE1.id
+                val voiceId = intent.getStringExtra(AdhanScheduler.EXTRA_VOICE_ID) ?: MuadhinVoice.MAKKAH.id
                 val modeName = intent.getStringExtra(AdhanScheduler.EXTRA_ALERT_MODE) ?: AdhanAlertMode.ADHAN.name
                 val mode = AdhanAlertMode.entries.firstOrNull { it.name == modeName } ?: AdhanAlertMode.ADHAN
                 val voice = MuadhinVoice.fromId(voiceId)
                 val customUri = intent.getStringExtra(AdhanScheduler.EXTRA_CUSTOM_ADHAN_URI)
 
+                val prayerKey = intent.getStringExtra(AdhanScheduler.EXTRA_PRAYER_KEY) ?: ""
                 showAdhanNotification(
-                    context, label, voice, mode,
+                    context, label, voice, mode, prayerKey,
                     customAdhanUri = if (voiceId == "custom") customUri else null
                 )
 
@@ -127,6 +154,7 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
         prayerLabel: String,
         voice: MuadhinVoice,
         mode: AdhanAlertMode,
+        prayerKey: String = "",
         customAdhanUri: String? = null
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -139,44 +167,45 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
         val soundMode = AppSettings.string(context, "adhan_sound_mode", "full")
         val effectiveMode = if (volume == 0 || soundMode == "silent")
             AdhanAlertMode.SILENT else mode
-        // صامت أثناء الصلاة
-        if (AppSettings.bool(context, "silent_prayer", false)) {
+        // صامت أثناء الصلاة للفرائض فقط، لا الشروق؛ ونحفظ وضع الرنين
+        // السابق لنعيده كما كان لا «طبيعي» دائمًا.
+        if (prayerKey != "SUNRISE" &&
+            AppSettings.bool(context, "silent_prayer", false)) {
             runCatching {
+                // بلا إذن «عدم الإزعاج» لا يُعدَّل الرنين (يفشل بصمت في أندرويد).
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    !manager.isNotificationPolicyAccessGranted
+                ) return@runCatching
                 val audio = context.getSystemService(Context.AUDIO_SERVICE)
                     as android.media.AudioManager
+                context.getSharedPreferences("ringer", Context.MODE_PRIVATE).edit()
+                    .putInt("previous_mode", audio.ringerMode).apply()
                 audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
             }
         }
-        val channelId = when {
-            effectiveMode == AdhanAlertMode.ADHAN -> "noor_adhan_seq"
-            effectiveMode == AdhanAlertMode.SILENT -> "noor_prayer_silent"
-            customAdhanUri != null ->
-                "noor_adhan_custom_" + (customAdhanUri.hashCode().toUInt().toString(16))
-            else -> "noor_adhan_${voice.id}"
+        // قنوات هادئة جديدة: الإشعار ما يجلسش أعلى الشاشة (heads-up)،
+        // والصوت نفسه يشتغل من المشغل. القنوات القديمة العالية لا تنخفض أهميتها.
+        val channelId = if (effectiveMode == AdhanAlertMode.SILENT) {
+            "noor_prayer_silent_quiet"
+        } else {
+            "noor_adhan_quiet"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val existing = manager.getNotificationChannel(channelId)
             if (existing == null) {
-                val importance = if (effectiveMode == AdhanAlertMode.SILENT) {
-                    NotificationManager.IMPORTANCE_LOW
+                val channelName = if (effectiveMode == AdhanAlertMode.SILENT) {
+                    "تنبيهات صلاة صامتة"
                 } else {
-                    NotificationManager.IMPORTANCE_HIGH
+                    "الأذان"
                 }
-                val channelName = when {
-                    effectiveMode == AdhanAlertMode.ADHAN -> "أذان — تنبيه صوتي ثم الأذان"
-                    effectiveMode == AdhanAlertMode.SILENT -> "تنبيهات صلاة صامتة"
-                    customAdhanUri != null -> "أذان — من جوالي"
-                    else -> "أذان — ${voice.displayName}"
-                }
-                val channel = NotificationChannel(channelId, channelName, importance).apply {
-                    description = "تنبيهات مواقيت الصلاة من فارس"
-                    if (effectiveMode == AdhanAlertMode.ADHAN) {
-                        // الصوت يشتغل بتسلسل: تنبيه بشري ثم الأذان، فالقناة صامتة
-                        setSound(null, null)
-                    } else {
-                        setSound(null, null)
-                    }
+                val channel = NotificationChannel(
+                    channelId, channelName, NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "تنبيهات مواقيت الصلاة من محراب — بلا ظهور أعلى الشاشة"
+                    // صوت الأذان من المشغل، فالقناة نفسها صامتة
+                    setSound(null, null)
+                    enableVibration(false)
                 }
                 manager.createNotificationChannel(channel)
             }
@@ -190,21 +219,19 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
         )
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_fares)
             .setContentTitle("صلاة $prayerLabel الآن")
             .setContentText(
                 when {
-                    mode == AdhanAlertMode.SILENT -> "تنبيه صامت • فارس"
+                    mode == AdhanAlertMode.SILENT -> "تنبيه صامت • محراب"
                     customAdhanUri != null -> "أذان من جوالي • حيّ على الصلاة"
                     else -> "${voice.displayName} • حيّ على الصلاة"
                 }
             )
             .setContentIntent(openAppIntent)
             .setAutoCancel(true)
-            .setPriority(
-                if (mode == AdhanAlertMode.SILENT) NotificationCompat.PRIORITY_LOW
-                else NotificationCompat.PRIORITY_HIGH
-            )
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
         if (AppSettings.bool(context, "adhan_screen", false)) {
             builder.setFullScreenIntent(openAppIntent, true)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -213,13 +240,22 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
 
         manager.notify(prayerLabel.hashCode(), notification)
         if (effectiveMode == AdhanAlertMode.ADHAN) {
-            val adhanUri = customAdhanUri?.let { Uri.parse(it) }
-                ?: resolveRawSoundUri(context, voice.rawResName)
+            val customReadable = customAdhanUri?.let { uriText ->
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(uriText))?.use { true }
+                        ?: false
+                }.getOrDefault(false)
+            } ?: false
+            val adhanUri = if (customReadable) Uri.parse(customAdhanUri)
+                else resolveRawSoundUri(context, voice.rawResName)
             if (adhanUri != null) {
+                val modeVolume = if (soundMode == "medium") 0.5f else 1f
                 com.noor.islamic.audio.GlobalAudio.playQueue(
                     context, listOf(adhanUri.toString()),
                     listOf("الأذان"),
-                    0, "صلاة $prayerLabel الآن", voice.displayName, -1
+                    0, "صلاة $prayerLabel الآن", voice.displayName, -1,
+                    com.noor.islamic.audio.GlobalAudio.Kind.ALERT,
+                    volume = (volume / 100f) * modeVolume
                 )
             }
         }
@@ -233,19 +269,19 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val silent = mode == AdhanAlertMode.SILENT
-        val channelId = if (silent) "noor_prayer_silent" else "noor_pre_prayer"
+        val channelId = if (silent) "noor_prayer_silent_quiet" else "noor_pre_prayer_quiet"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             manager.getNotificationChannel(channelId) == null
         ) {
             val channel = NotificationChannel(
                 channelId,
-                if (silent) "تنبيهات صلاة صامتة" else "تنبيه قبل الصلاة بربع ساعة",
-                if (silent) NotificationManager.IMPORTANCE_LOW
-                else NotificationManager.IMPORTANCE_HIGH
+                if (silent) "تنبيهات صلاة صامتة" else "تنبيه قبل الصلاة",
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "تنبيه اقتراب وقت الصلاة قبلها بربع ساعة — فارس"
-                if (silent) setSound(null, null)
+                description = "تنبيه اقتراب وقت الصلاة — محراب، بلا ظهور أعلى الشاشة"
+                setSound(null, null)
+                enableVibration(false)
             }
             manager.createNotificationChannel(channel)
         }
@@ -257,22 +293,22 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val minutes = AdhanScheduler.prePrayerMinutes(context)
+        val minutesText = if (minutes == 15) "ربع ساعة" else "$minutes دقيقة"
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_fares)
             .setContentTitle("اقتربت صلاة $prayerLabel")
-            .setContentText("باقي ربع ساعة على صلاة $prayerLabel — استعد للصلاة، واذكر الله")
+            .setContentText("باقي $minutesText على صلاة $prayerLabel — استعد للصلاة، واذكر الله")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "باقي ربع ساعة على صلاة $prayerLabel — استعد للصلاة وتوضأ، " +
+                    "باقي $minutesText على صلاة $prayerLabel — استعد للصلاة وتوضأ، " +
                         "واذكر الله: سبحان الله وبحمده، سبحان الله العظيم"
                 )
             )
             .setContentIntent(openAppIntent)
             .setAutoCancel(true)
-            .setPriority(
-                if (silent) NotificationCompat.PRIORITY_LOW
-                else NotificationCompat.PRIORITY_HIGH
-            )
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
         manager.notify(("pre_" + prayerLabel).hashCode(), notification)
@@ -281,7 +317,7 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
 
     private fun showHourlyDhikrNotification(context: Context, dhikr: String) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "noor_hourly_dhikr"
+        val channelId = "noor_hourly_dhikr_quiet"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             manager.getNotificationChannel(channelId) == null
         ) {
@@ -289,9 +325,12 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
                 NotificationChannel(
                     channelId,
                     "ذكر كل ساعة",
-                    NotificationManager.IMPORTANCE_DEFAULT
+                    NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "تذكير بالذكر كل ساعة — فارس"
+                    description = "تذكير بالذكر كل ساعة — محراب، بلا ظهور أعلى الشاشة"
+                    // صوت الذكر من المشغل، فالقناة نفسها صامتة
+                    setSound(null, null)
+                    enableVibration(false)
                 }
             )
         }
@@ -301,14 +340,16 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_fares)
             .setContentTitle("ذكر الساعة")
             .setContentText(dhikr)
             .setContentIntent(openAppIntent)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        manager.notify(7001, notification)
+        // 7001 محجوز لإشعار خدمة التشغيل، فذكر الساعة برقم مستقل
+        manager.notify(7201, notification)
     }
 
     private fun resolveRawSoundUri(context: Context, rawName: String): Uri? {
@@ -323,23 +364,43 @@ class AdhanNotificationReceiver : BroadcastReceiver() {
     private fun showReminderNotification(context: Context, title: String, body: String) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val notifMode = AppSettings.string(context, "notif_sound", "default")
+        val channelId = "reminders_" + notifMode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.getNotificationChannel(channelId) == null
+        ) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    "reminders", "تذكيرات فارس",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                ).apply { description = "أذكار وورد قرآن وسورة الكهف — فارس" }
+                    channelId, "تذكيرات محراب",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "أذكار وورد قرآن وسورة الكهف — محراب، بلا ظهور أعلى الشاشة"
+                    when (notifMode) {
+                        "vibrate" -> {
+                            setSound(null, null)
+                            enableVibration(true)
+                            vibrationPattern = longArrayOf(0, 250, 150, 250)
+                        }
+                        "silent" -> {
+                            setSound(null, null)
+                            enableVibration(false)
+                        }
+                        else -> enableVibration(false)
+                    }
+                }
             )
         }
         val openIntent = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, "reminders")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_fares)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
+            .setSilent(notifMode == "silent")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openIntent)
             .build()
         manager.notify(title.hashCode(), notification)
