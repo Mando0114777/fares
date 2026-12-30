@@ -8,13 +8,13 @@ import com.noor.islamic.R
  */
 object KeepRawAudio {
     val ids = intArrayOf(
-        R.raw.adhan_1,
+        R.raw.adhan_makkah,
+        R.raw.adhan_madinah,
         R.raw.adhan_2,
         R.raw.adhan_3,
         R.raw.adhan_4,
-        R.raw.adhan_5,
+        R.raw.kids_alphabet,
         R.raw.adhan_6,
-        R.raw.adhan_7,
         R.raw.afasy_001001,
         R.raw.afasy_001002,
         R.raw.afasy_001003,
@@ -40,5 +40,13 @@ object KeepRawAudio {
         R.raw.afasy_114004,
         R.raw.afasy_114005,
         R.raw.afasy_114006,
+        R.raw.dhikr_subhanallah,
+        R.raw.dhikr_kalimatayn,
+        R.raw.dhikr_arba,
+        R.raw.dhikr_hawla,
+        R.raw.dhikr_ahabb,
+        R.raw.dhikr_baqiyat,
+        R.raw.dhikr_istighfar,
+        R.raw.dhikr_tahlil,
     )
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
@@ -92,10 +95,10 @@ private enum class QiblaMethod(val label: String) {
 }
 
 @Composable
-fun QiblaScreen(city: CityConfig) {
+fun QiblaScreen(city: CityConfig, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val extra = LocalNoorColors.current
-    var method by remember { mutableStateOf(QiblaMethod.COMPASS) }
+    var method by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(QiblaMethod.COMPASS) }
     val bearing = remember(city.latitude, city.longitude) {
         QiblaAstro.bearing(city.latitude, city.longitude)
     }
@@ -105,8 +108,12 @@ fun QiblaScreen(city: CityConfig) {
     val sensorManager = remember(context) { QiblaSensorManager(context) }
     val compassState by sensorManager.state.collectAsState()
     var simulatedAzimuth by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(sensorManager) {
-        sensorManager.start(); onDispose { sensorManager.stop() }
+    // الحساسات تعمل فقط في الطرق التي تحتاج اتجاه الهاتف، وتقف عند مغادرتها
+    val needsCompass = method == QiblaMethod.COMPASS ||
+        method == QiblaMethod.MAP || method == QiblaMethod.AR
+    DisposableEffect(sensorManager, needsCompass) {
+        if (needsCompass) sensorManager.start()
+        onDispose { sensorManager.stop() }
     }
     val declination = remember(city.latitude, city.longitude) {
         GeomagneticField(
@@ -123,22 +130,35 @@ fun QiblaScreen(city: CityConfig) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = androidx.compose.runtime.saveable.rememberSaveable(key = "QiblaScreen-list-1", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("رجوع ←", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onBack() }.padding(6.dp))
+                Text("بوصلة القبلة", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.size(58.dp))
+            }
+        }
+        item {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()) {
-                Text("${city.country}، ${city.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
                 Text(
-                    "اتجاه القبلة من الشمال ${"%.2f".format(bearing)}° • " +
-                        "تبعد عن الكعبة ${toArabicDigits(distance.toInt())} كم",
+                    "اتجاه الكعبة: ${"%.0f".format(bearing)}° • ${city.name}، ${city.country}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    "تبعد عن الكعبة ${toArabicDigits(distance.toInt())} كم • وجّه هاتفك نحو السهم الأخضر",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -219,13 +239,14 @@ private fun DialCanvas(
         val center = Offset(size.width / 2f, size.height / 2f)
         val outerR = size.minDimension / 2f - 8.dp.toPx()
         val innerR = outerR - 16.dp.toPx()
-        drawCircle(extra.border, outerR, center, style = Stroke(2.dp.toPx()))
-        drawCircle(extra.tintSurface, innerR, center)
+        drawCircle(Color.White, outerR, center)
+        drawCircle(Color(0xFF064E3B), outerR, center, style = Stroke(10.dp.toPx()))
+        drawCircle(Color.White, innerR, center)
         // درجات البوصلة تدور مع اتجاه الهاتف
         for (deg in 0 until 360 step 15) {
             val a = Math.toRadians(deg - azimuth.toDouble() - 90.0)
             val r1 = innerR - if (deg % 90 == 0) 14.dp.toPx() else 8.dp.toPx()
-            drawLine(extra.gold.copy(alpha = 0.7f),
+            drawLine(Color(0xFFCBD5E1),
                 Offset(center.x + (r1 * cos(a)).toFloat(), center.y + (r1 * sin(a)).toFloat()),
                 Offset(center.x + (innerR * cos(a)).toFloat(), center.y + (innerR * sin(a)).toFloat()),
                 strokeWidth = 1.5.dp.toPx())
@@ -242,18 +263,12 @@ private fun DialCanvas(
         rotate(degrees = needle.toFloat(), pivot = center) {
             val tipY = center.y - innerR + 12.dp.toPx()
             val tailY = center.y + innerR - 20.dp.toPx()
-            val head = Path().apply {
-                moveTo(center.x, tipY); lineTo(center.x + 14.dp.toPx(), center.y)
-                lineTo(center.x, center.y - 10.dp.toPx()); lineTo(center.x - 14.dp.toPx(), center.y)
-                close()
-            }
-            drawPath(head, primary)
-            val tail = Path().apply {
-                moveTo(center.x, tailY); lineTo(center.x + 10.dp.toPx(), center.y)
-                lineTo(center.x, center.y + 8.dp.toPx()); lineTo(center.x - 10.dp.toPx(), center.y)
-                close()
-            }
-            drawPath(tail, extra.gold.copy(alpha = 0.7f))
+            drawLine(Color(0xFF064E3B), center,
+                Offset(center.x, tipY + 24.dp.toPx()), strokeWidth = 9.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(Color(0xFFD4AF37), center,
+                Offset(center.x, tailY), strokeWidth = 9.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
             // الكعبة عند طرف السهم
             drawRoundRect(Color(0xFF151515),
                 Offset(center.x - 11.dp.toPx(), tipY + 16.dp.toPx()),
@@ -262,8 +277,8 @@ private fun DialCanvas(
                 Offset(center.x - 11.dp.toPx(), tipY + 22.dp.toPx()),
                 Offset(center.x + 11.dp.toPx(), tipY + 22.dp.toPx()), 3.dp.toPx())
         }
-        drawCircle(extra.gold, 7.dp.toPx(), center)
-        drawCircle(Color.White, 3.dp.toPx(), center)
+        drawCircle(Color(0xFF12241D), 13.dp.toPx(), center)
+        drawCircle(Color(0xFFD4AF37), 13.dp.toPx(), center, style = Stroke(3.dp.toPx()))
     }
 }
 
@@ -274,6 +289,7 @@ private fun CompassMethod(
 ) {
     val diff = signedDiff(bearing, azimuth)
     val aligned = abs(diff) < 3f
+    var showCalibration by remember { mutableStateOf(false) }
     NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -283,7 +299,30 @@ private fun CompassMethod(
                 else "حرّك الهاتف لليسار ${toArabicDigits(abs(diff).toInt())}°",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            DialCanvas(bearing, azimuth)
+            Box(contentAlignment = Alignment.Center) {
+                DialCanvas(bearing, azimuth, sizeDp = 300)
+                // حروف الجهات تدور مع القرص: موضع كل حرف بزاويته ناقص سمت الهاتف
+                listOf("ش" to 0.0, "ق" to 90.0, "ج" to 180.0, "غ" to 270.0).forEach { (letter, deg) ->
+                    val a = Math.toRadians(deg - azimuth - 90.0)
+                    val radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 112.dp.toPx() }
+                    Text(letter,
+                        modifier = Modifier.offset {
+                            IntOffset((radiusPx * cos(a)).toInt(),
+                                (radiusPx * sin(a)).toInt())
+                        },
+                        color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("معايرة البوصلة", color = Color.White, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF064E3B))
+                    .clickable { showCalibration = !showCalibration }
+                    .padding(horizontal = 26.dp, vertical = 13.dp))
+            if (showCalibration) {
+                Text(
+                    "للمعايرة: ابعد الهاتف عن المعادن والمغناطيس، وحرّكه في الهواء " +
+                        "على شكل رقم ٨ عدة مرات، ثم ضعه أفقيًا وانتظر ثبات السهم.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             if (!hasSensor) {
                 Text("لا حساس بوصلة في هذا الجهاز — جرّب التدوير يدويًا:",
                     style = MaterialTheme.typography.labelMedium)
@@ -299,7 +338,7 @@ private fun CompassMethod(
 
 @Composable
 private fun ShadowMethod(city: CityConfig, bearing: Double, nowMillis: Long) {
-    val sun = remember(city.latitude, nowMillis / 60000) {
+    val sun = remember(city.latitude, city.longitude, nowMillis / 60000) {
         QiblaAstro.sunPosition(city.latitude, city.longitude, nowMillis)
     }
     val shadowAz = (sun.azimuthDeg + 180.0) % 360.0
@@ -324,10 +363,10 @@ private fun ShadowMethod(city: CityConfig, bearing: Double, nowMillis: Long) {
 
 @Composable
 private fun SunMoonMethod(city: CityConfig, bearing: Double, nowMillis: Long) {
-    val sun = remember(city.latitude, nowMillis / 60000) {
+    val sun = remember(city.latitude, city.longitude, nowMillis / 60000) {
         QiblaAstro.sunPosition(city.latitude, city.longitude, nowMillis)
     }
-    val moon = remember(city.latitude, nowMillis / 60000) {
+    val moon = remember(city.latitude, city.longitude, nowMillis / 60000) {
         QiblaAstro.moonPosition(city.latitude, city.longitude, nowMillis)
     }
     val useSun = sun.altitudeDeg > -1.0
@@ -361,11 +400,12 @@ private fun MapMethod(city: CityConfig, bearing: Double, azimuth: Float) {
         mutableStateOf<Map<Pair<Int, Int>, ImageBitmap>>(emptyMap())
     }
     var loadFailed by remember { mutableStateOf(false) }
+    var retryTick by remember { mutableIntStateOf(0) }
     val n = 2.0.pow(zoom)
     val xFloat = (city.longitude + 180.0) / 360.0 * n
     val latRad = Math.toRadians(city.latitude)
     val yFloat = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / Math.PI) / 2.0 * n
-    LaunchedEffect(city.latitude, city.longitude) {
+    LaunchedEffect(city.latitude, city.longitude, retryTick) {
         withContext(Dispatchers.IO) {
             val result = mutableMapOf<Pair<Int, Int>, ImageBitmap>()
             for (dx in -1..1) for (dy in -1..1) {
@@ -374,7 +414,7 @@ private fun MapMethod(city: CityConfig, bearing: Double, azimuth: Float) {
                 try {
                     val conn = URL("https://tile.openstreetmap.org/$zoom/$tx/$ty.png")
                         .openConnection() as HttpURLConnection
-                    conn.setRequestProperty("User-Agent", "ZadAlMumin/3.8 (charity app)")
+                    conn.setRequestProperty("User-Agent", "Mihrab/3.38 (charity app)")
                     conn.connectTimeout = 8000; conn.readTimeout = 8000
                     conn.inputStream.use { input ->
                         BitmapFactory.decodeStream(input)?.let {
@@ -433,6 +473,9 @@ private fun MapMethod(city: CityConfig, bearing: Double, azimuth: Float) {
                 else "© OpenStreetMap contributors",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (loadFailed) {
+                Button(onClick = { retryTick++ }) { Text("إعادة تحميل الخريطة") }
+            }
         }
     }
 }
@@ -461,7 +504,13 @@ private fun ArMethod(bearing: Double, azimuth: Float) {
             } else {
                 Box(modifier = Modifier.fillMaxWidth().height(380.dp)
                     .clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-                    CameraPreview(modifier = Modifier.fillMaxSize())
+                    var cameraFailed by remember { mutableStateOf(false) }
+                    CameraPreview(modifier = Modifier.fillMaxSize()) { cameraFailed = true }
+                    if (cameraFailed) {
+                        Text("تعذر فتح الكاميرا — جرّب إغلاق التطبيقات التي تستخدمها ثم أعد فتح القبلة.",
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.Center).padding(16.dp))
+                    }
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val cx = size.width / 2f
                         // السجادة تنزاح أفقيًا بحسب فرق الاتجاه وتستقر في المنتصف عند القبلة
@@ -494,8 +543,8 @@ private fun ArMethod(bearing: Double, azimuth: Float) {
                 Text(
                     when {
                         aligned -> "أنت في اتجاه القبلة ✓"
-                        diff > 0 -> "حرّك الهاتف لليمين ←"
-                        else -> "→ حرّك الهاتف لليسار"
+                        diff > 0 -> "حرّك الهاتف لليمين →"
+                        else -> "← حرّك الهاتف لليسار"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
@@ -510,7 +559,7 @@ private fun ArMethod(bearing: Double, azimuth: Float) {
 }
 
 @Composable
-private fun CameraPreview(modifier: Modifier = Modifier) {
+private fun CameraPreview(modifier: Modifier = Modifier, onFailed: () -> Unit = {}) {
     val context = LocalContext.current
     val thread = remember { HandlerThread("qibla-camera").apply { start() } }
     val handler = remember { Handler(thread.looper) }
@@ -522,7 +571,10 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
         TextureView(ctx).apply {
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                    openCamera(ctx, st, handler) { device = it }
+                    openCamera(ctx, st, handler) {
+                        device = it
+                        if (it == null) onFailed()
+                    }
                 }
                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {

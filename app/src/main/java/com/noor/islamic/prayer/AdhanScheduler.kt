@@ -37,19 +37,19 @@ object AdhanScheduler {
     const val ACTION_RESTORE_RINGER = "com.noor.islamic.ACTION_RESTORE_RINGER"
 
     /**
-     * أذكار كل ساعة إشعارًا نصيًا (أُزيلت ملفات صوت الأذكار في 3.16 بطلب أحمد)،
-     * مضمّنة في التطبيق فتعمل دون إنترنت. لا صوت مولد ولا TTS أبدًا.
+     * ذكر كل ساعة بصوت بشري مضمّن في التطبيق فيعمل دون إنترنت.
+     * لا صوت مولد ولا TTS أبدًا.
      * كل عنصر: نص الذكر واسم ملف الصوت في res/raw.
      */
     val hourlyAdhkar = listOf(
-        "سبحان الله وبحمده" to "",
-        "سبحان الله وبحمده، سبحان الله العظيم" to "",
-        "سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر" to "",
-        "لا حول ولا قوة إلا بالله" to "",
-        "أحب الكلام إلى الله أربع: سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر" to "",
-        "الباقيات الصالحات: سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر، ولا حول ولا قوة إلا بالله" to "",
-        "أستغفر الله وأتوب إليه" to "",
-        "لا إله إلا الله وحده لا شريك له، له الملك وله الحمد، وهو على كل شيء قدير" to ""
+        "سبحان الله وبحمده" to "dhikr_subhanallah",
+        "سبحان الله وبحمده، سبحان الله العظيم" to "dhikr_kalimatayn",
+        "سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر" to "dhikr_arba",
+        "لا حول ولا قوة إلا بالله" to "dhikr_hawla",
+        "أحب الكلام إلى الله أربع: سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر" to "dhikr_ahabb",
+        "الباقيات الصالحات: سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر، ولا حول ولا قوة إلا بالله" to "dhikr_baqiyat",
+        "أستغفر الله وأتوب إليه" to "dhikr_istighfar",
+        "لا إله إلا الله وحده لا شريك له، له الملك وله الحمد، وهو على كل شيء قدير" to "dhikr_tahlil"
     )
 
     private fun hourlyPrefs(context: Context) =
@@ -73,6 +73,9 @@ object AdhanScheduler {
         return picked.ifEmpty { hourlyAdhkar.indices.toList() }
     }
 
+    fun hourInWindow(hour: Int, start: Int, end: Int): Boolean =
+        if (start <= end) hour in start..end else hour >= start || hour <= end
+
     /** Schedule the next hourly dhikr at the top of the next hour inside the chosen window. */
     fun scheduleHourlyDhikr(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -95,7 +98,7 @@ object AdhanScheduler {
             set(Calendar.MILLISECOND, 0)
             // خارج ساعات العمل: أول ساعة عمل في اليوم التالي/نفس اليوم
             var guard = 0
-            while (get(Calendar.HOUR_OF_DAY) !in start..end && guard < 48) {
+            while (!hourInWindow(get(Calendar.HOUR_OF_DAY), start, end) && guard < 48) {
                 add(Calendar.HOUR_OF_DAY, 1); guard++
             }
         }
@@ -115,32 +118,38 @@ object AdhanScheduler {
     const val EXTRA_CUSTOM_ADHAN_URI = "extra_custom_adhan_uri"
     const val EXTRA_ALERT_MODE = "extra_alert_mode"
 
+    private fun cancelAlarm(context: Context, code: Int, action: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.cancel(PendingIntent.getBroadcast(
+            context, code,
+            Intent(context, AdhanNotificationReceiver::class.java).apply {
+                this.action = action
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+    }
+
+    /** إلغاء كل منبهات التطبيق عند إيقاف التنبيهات أو العمل في الخلفية. */
+    fun cancelAllAlarms(context: Context) {
+        // استعادة وضع الصوت أولًا قبل إلغاء منبهات الاستعادة،
+        // حتى لا يبقى الهاتف صامتًا بعد إطفاء التنبيهات.
+        RingerRestore.restoreIfSilenced(context)
+        (1000..1005).forEach { cancelAlarm(context, it, ACTION_ADHAN_ALARM) }
+        (2000..2005).forEach { cancelAlarm(context, it, ACTION_PRE_PRAYER_ALARM) }
+        cancelAlarm(context, 3000, ACTION_HOURLY_DHIKR)
+        (4001..4004).forEach { cancelAlarm(context, it, ACTION_REMINDER) }
+        (5000..5005).forEach { cancelAlarm(context, it, ACTION_REMINDER) }
+        (5100..5102).forEach { cancelAlarm(context, it, ACTION_REMINDER) }
+        (5200..5205).forEach { cancelAlarm(context, it, ACTION_RESTORE_RINGER) }
+    }
+
     fun scheduleDailyPrayers(context: Context, preferences: AppPreferences) {
         adhanFixEnabled = AppSettings.bool(context, "adhan_fix", false)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (!AppSettings.bool(context, "notifications", true) ||
             !AppSettings.bool(context, "background", true)
         ) {
-            // إيقاف التنبيهات/العمل في الخلفية: إلغاء كل المنبهات
-            (1000..1005).forEach { code ->
-                alarmManager.cancel(PendingIntent.getBroadcast(
-                    context, code,
-                    Intent(context, AdhanNotificationReceiver::class.java)
-                        .apply { action = ACTION_ADHAN_ALARM },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            }
-            (2000..2005).forEach { code ->
-                alarmManager.cancel(PendingIntent.getBroadcast(
-                    context, code,
-                    Intent(context, AdhanNotificationReceiver::class.java)
-                        .apply { action = ACTION_PRE_PRAYER_ALARM },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            }
-            alarmManager.cancel(PendingIntent.getBroadcast(
-                context, 3000,
-                Intent(context, AdhanNotificationReceiver::class.java)
-                    .apply { action = ACTION_HOURLY_DHIKR },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            // إيقاف التنبيهات/العمل في الخلفية: إلغاء كل المنبهات فعلًا
+            cancelAllAlarms(context)
             return
         }
         if (AppSettings.bool(context, "adhkar_notif", true)) scheduleHourlyDhikr(context)
@@ -185,6 +194,12 @@ object AdhanScheduler {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 alarmManager.cancel(prePending)
+                cancelAlarm(context, 5000 + key.ordinal, ACTION_REMINDER)
+                // قبل إلغاء منبه الاستعادة: لو الهاتف صامت بسبنا نعيد صوته.
+                RingerRestore.restoreIfOverdue(context)
+                if (!RingerRestore.isActive(context)) {
+                    cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                }
                 return@forEach
             }
 
@@ -215,7 +230,7 @@ object AdhanScheduler {
                     Intent(context, AdhanNotificationReceiver::class.java).apply {
                         action = ACTION_REMINDER
                         putExtra(EXTRA_REMINDER_TITLE, "إقامة صلاة " + key.label)
-                        putExtra(EXTRA_REMINDER_BODY, "حان وقت إقامة صلاة " + key.label + " — فارس")
+                        putExtra(EXTRA_REMINDER_BODY, "حان وقت إقامة صلاة " + key.label + " — محراب")
                     },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -224,8 +239,15 @@ object AdhanScheduler {
                 }
                 setAlarm(alarmManager, iqamaTrigger.timeInMillis, iqamaPending)
             }
-            // صامت أثناء الصلاة: إعادة الصوت بعد نصف ساعة
-            if (key.isObligatory && AppSettings.bool(context, "silent_prayer", false)) {
+            if (!key.isObligatory || !AppSettings.bool(context, "iqama_notif", false)) {
+                cancelAlarm(context, 5000 + key.ordinal, ACTION_REMINDER)
+            }
+            // صامت أثناء الصلاة: إعادة الصوت بعد نصف ساعة.
+            // لو الهاتف صامت الآن بسبنا فمنبه الاستعادة القائم يخص
+            // الصلاة الحالية؛ لا نستبدله بمنبه الغد وإلا بقي صامتًا.
+            RingerRestore.restoreIfOverdue(context)
+            if (key.isObligatory && AppSettings.bool(context, "silent_prayer", false) &&
+                !RingerRestore.isActive(context)) {
                 val restorePending = PendingIntent.getBroadcast(
                     context, 5200 + key.ordinal,
                     Intent(context, AdhanNotificationReceiver::class.java).apply {
@@ -239,7 +261,17 @@ object AdhanScheduler {
                 setAlarm(alarmManager, restoreTrigger.timeInMillis, restorePending)
             }
 
-            // Pre-prayer reminder 15 minutes before each obligatory prayer:
+            if (!key.isObligatory || !AppSettings.bool(context, "silent_prayer", false)) {
+                // إطفاء الميزة أثناء الصمت: استعادة الصوت قبل إلغاء المنبه.
+                if (key.isObligatory &&
+                    !AppSettings.bool(context, "silent_prayer", false)) {
+                    RingerRestore.restoreIfSilenced(context)
+                }
+                if (!RingerRestore.isActive(context)) {
+                    cancelAlarm(context, 5200 + key.ordinal, ACTION_RESTORE_RINGER)
+                }
+            }
+            // Pre-prayer reminder before each obligatory prayer:
             // "اقتربت صلاة العصر — باقي ربع ساعة"
             if (key.isObligatory && prePrayerEnabled(context)) {
                 val preIntent = Intent(context, AdhanNotificationReceiver::class.java).apply {
@@ -274,6 +306,8 @@ object AdhanScheduler {
                     }
                     setAlarm(alarmManager, tomorrowPre.timeInMillis, prePending)
                 }
+            } else {
+                cancelAlarm(context, 2000 + key.ordinal, ACTION_PRE_PRAYER_ALARM)
             }
         }
     }
@@ -303,11 +337,18 @@ object AdhanScheduler {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
+        if (!AppSettings.bool(context, "nawafil_notif", false)) {
+            cancelAlarm(context, 5100, ACTION_REMINDER)
+            cancelAlarm(context, 5101, ACTION_REMINDER)
+        }
         if (AppSettings.bool(context, "nawafil_notif", false)) {
             reminderAt(5100, (schedule.timesMinutes[PrayerKey.SUNRISE] ?: 360) + 20,
-                "صلاة الضحى", "حان وقت صلاة الضحى — فارس")
+                "صلاة الضحى", "حان وقت صلاة الضحى — محراب")
             reminderAt(5101, (schedule.timesMinutes[PrayerKey.ISHA] ?: 1200) + 60,
-                "صلاة الوتر", "لا تنسَ صلاة الوتر قبل النوم — فارس")
+                "صلاة الوتر", "لا تنسَ صلاة الوتر قبل النوم — محراب")
+        }
+        if (!AppSettings.bool(context, "fasting_notif", false)) {
+            cancelAlarm(context, 5102, ACTION_REMINDER)
         }
         if (AppSettings.bool(context, "fasting_notif", false)) {
             // تذكير مساء الأحد والأربعاء بصيام الاثنين والخميس
@@ -323,7 +364,7 @@ object AdhanScheduler {
                 Intent(context, AdhanNotificationReceiver::class.java).apply {
                     action = ACTION_REMINDER
                     putExtra(EXTRA_REMINDER_TITLE, "صيام غدًا")
-                    putExtra(EXTRA_REMINDER_BODY, "غدًا من أيام الصيام المستحبة (الاثنين/الخميس) — فارس")
+                    putExtra(EXTRA_REMINDER_BODY, "غدًا من أيام الصيام المستحبة (الاثنين/الخميس) — محراب")
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
@@ -338,12 +379,12 @@ object AdhanScheduler {
             val defaultHour: Int, val fridayOnly: Boolean = false
         )
         val reminders = listOf(
-            Reminder(4001, "morning", "أذكار الصباح", "ابدأ يومك بأذكار الصباح — فارس", 7),
-            Reminder(4002, "evening", "أذكار المساء", "حان وقت أذكار المساء — فارس", 17),
-            Reminder(4003, "wird", "ورد القرآن", "حان وقت وردك اليومي من القرآن — فارس", 20),
+            Reminder(4001, "morning", "أذكار الصباح", "ابدأ يومك بأذكار الصباح — محراب", 7),
+            Reminder(4002, "evening", "أذكار المساء", "حان وقت أذكار المساء — محراب", 17),
+            Reminder(4003, "wird", "ورد القرآن", "حان وقت وردك اليومي من القرآن — محراب", 20),
             Reminder(
                 4004, "kahf", "سورة الكهف",
-                "يوم الجمعة: اقرأ سورة الكهف — فارس", 9, fridayOnly = true
+                "يوم الجمعة: اقرأ سورة الكهف — محراب", 9, fridayOnly = true
             )
         )
         for (r in reminders) {

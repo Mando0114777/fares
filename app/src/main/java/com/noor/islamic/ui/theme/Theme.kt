@@ -24,7 +24,7 @@ private val LightExtraColors = NoorExtraColors(
     goldSoft = GoldSoftLight,
     tintSurface = EmeraldTintLight,
     border = BorderLight,
-    heroStart = EmeraldPrimary,
+    heroStart = EmeraldSoft,
     heroEnd = EmeraldDeep
 )
 
@@ -33,8 +33,8 @@ private val DarkExtraColors = NoorExtraColors(
     goldSoft = GoldSoftDark,
     tintSurface = EmeraldTintDark,
     border = BorderDark,
-    heroStart = Color(0xFF122E6B),
-    heroEnd = Color(0xFF05241A)
+    heroStart = Color(0xFF0E5A42),
+    heroEnd = Color(0xFF083528)
 )
 
 val LocalNoorColors = staticCompositionLocalOf { LightExtraColors }
@@ -58,9 +58,9 @@ private val LightColorScheme = lightColorScheme(
 
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldLightPrimary,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFF06231A),
     primaryContainer = EmeraldTintDark,
-    onPrimaryContainer = TextPrimaryDark,
+    onPrimaryContainer = Color(0xFFD9F2E4),
     secondary = GoldBright,
     onSecondary = Color(0xFF15251F),
     background = NightBackground,

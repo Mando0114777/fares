@@ -17,6 +17,7 @@ import android.print.PrintManager
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -140,12 +142,11 @@ fun RamadanScreenV38(preferences: AppPreferences, city: CityConfig) {
         }
         year to list
     }
-    val bookmarkPage = DataRepository.surahStartPages[
-        (preferences.lastReadSurahId - 1).coerceIn(0, 113)]
+    val bookmarkPage = DataRepository.effectiveBookmarkPage(context, preferences) ?: 0
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        state = androidx.compose.runtime.saveable.rememberSaveable(key = "SectionsV38-list-1", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -171,7 +172,7 @@ fun RamadanScreenV38(preferences: AppPreferences, city: CityConfig) {
                             ramPrefs.getBoolean("day_$it", false) })} يومًا",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
-                    Text("ختمة القرآن: علامة قراءتك عند صفحة " +
+                    Text(if (bookmarkPage == 0) "ختمة القرآن: لا صفحة محفوظة بعد — اضغط مطولًا على صفحة في المصحف لحفظها" else "ختمة القرآن: صفحتك المحفوظة " +
                         "${toArabicDigits(bookmarkPage)} من ٦٠٤ " +
                         "(${toArabicDigits(bookmarkPage * 100 / 604)}٪)",
                         style = MaterialTheme.typography.bodyMedium)
@@ -246,7 +247,7 @@ fun RamadanScreenV38(preferences: AppPreferences, city: CityConfig) {
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 Button(onClick = {
                     shareText(context, imsakiaText(city, hijriYear, rows),
-                        "إمساكية رمضان من فارس")
+                        "إمساكية رمضان من محراب")
                 }) { Text("مشاركة") }
                 Button(onClick = { printImsakia(context, city, hijriYear, rows) }) {
                     Text("طباعة")
@@ -266,7 +267,7 @@ private fun imsakiaText(city: CityConfig, year: Int, rows: List<ImsakiaRow>): St
         rows.forEach {
             appendLine("${it.weekday} | ${it.ramadanDay} | ${it.gregorian} | ${it.fajr} | ${it.maghrib}")
         }
-        appendLine("— فارس")
+        appendLine("— محراب")
     }
 
 private fun shareText(context: Context, text: String, title: String) {
@@ -370,12 +371,12 @@ private fun printImsakia(context: Context, city: CityConfig, year: Int, rows: Li
 @Composable
 fun ZakatScreenV38() {
     var tab by remember { mutableIntStateOf(0) }
-    var currency by remember { mutableStateOf("ريال سعودي") }
+    var currency by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("ريال سعودي") }
     val currencies = listOf("ريال سعودي", "جنيه مصري", "درهم إماراتي",
         "دينار كويتي", "ريال قطري", "دولار", "يورو")
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        state = androidx.compose.runtime.saveable.rememberSaveable(key = "SectionsV38-list-2", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -424,12 +425,12 @@ private fun NumField(label: String, value: String, onChange: (String) -> Unit,
 
 @Composable
 private fun ZakatMoney(currency: String) {
-    var money by remember { mutableStateOf("") }
-    var goldGrams by remember { mutableStateOf("") }
-    var goldPrice by remember { mutableStateOf("") }
-    var silverGrams by remember { mutableStateOf("") }
-    var silverPrice by remember { mutableStateOf("") }
-    var debts by remember { mutableStateOf("") }
+    var money by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var goldGrams by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var goldPrice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var silverGrams by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var silverPrice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var debts by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val total = (money.toDoubleOrNull() ?: 0.0) +
         (goldGrams.toDoubleOrNull() ?: 0.0) * (goldPrice.toDoubleOrNull() ?: 0.0) +
         (silverGrams.toDoubleOrNull() ?: 0.0) * (silverPrice.toDoubleOrNull() ?: 0.0) -
@@ -457,7 +458,8 @@ private fun ZakatMoney(currency: String) {
             Text(
                 when {
                     total <= 0 -> "أدخل مالك لحساب الزكاة."
-                    nisab > 0 && total < nisab -> "لم يبلغ مالك النصاب، فلا زكاة فيه."
+                    nisab <= 0 -> "أدخل سعر غرام الذهب لمعرفة النصاب قبل حساب الزكاة."
+                    total < nisab -> "لم يبلغ مالك النصاب، فلا زكاة فيه."
                     else -> "زكاتك (٢.٥٪): ${(total * 0.025).toLong()} $currency"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -502,9 +504,9 @@ private fun sheepZakat(n: Int): String = when {
 
 @Composable
 private fun ZakatAnimals() {
-    var camels by remember { mutableStateOf("") }
-    var cows by remember { mutableStateOf("") }
-    var sheep by remember { mutableStateOf("") }
+    var camels by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var cows by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var sheep by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,10 +535,10 @@ private fun ZakatAnimals() {
 
 @Composable
 private fun ZakatCrops(currency: String) {
-    var cropType by remember { mutableStateOf("") }
-    var weightKg by remember { mutableStateOf("") }
-    var withMachine by remember { mutableStateOf(true) }
-    var pricePerKg by remember { mutableStateOf("") }
+    var cropType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var weightKg by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var withMachine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var pricePerKg by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val weight = weightKg.toDoubleOrNull() ?: 0.0
     val rate = if (withMachine) 0.05 else 0.10
     val zakatKg = if (weight >= 615) weight * rate else 0.0
@@ -594,15 +596,10 @@ private val hijriEvents: Map<Pair<Int, Int>, String> = mapOf(
 @Composable
 fun DualCalendarScreen() {
     val context = LocalContext.current
-    var hijriTab by remember { mutableStateOf(true) }
+    var hijriTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var monthOffset by remember { mutableIntStateOf(0) }
-    var selectedMillis by remember { mutableStateOf<Long?>(null) }
-    val todayMillis = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
+    val todayMillis = remember { noonMillis(System.currentTimeMillis()) }
+    var selectedMillis by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(todayMillis) }
 
     // أيام الشهر المعروض كتواريخ ميلادية (منتصف النهار)
     val (title, days) = remember(hijriTab, monthOffset) {
@@ -612,7 +609,7 @@ fun DualCalendarScreen() {
                 set(android.icu.util.Calendar.DAY_OF_MONTH, 1)
             }
             val count = cal.getActualMaximum(android.icu.util.Calendar.DAY_OF_MONTH)
-            val first = cal.timeInMillis
+            val first = noonMillis(cal.timeInMillis)
             val t = hijriMonths[cal.get(android.icu.util.Calendar.MONTH)] + " " +
                 toArabicDigits(cal.get(android.icu.util.Calendar.YEAR)) + " هـ"
             t to (0 until count).map { first + it * 86400000L }
@@ -625,7 +622,7 @@ fun DualCalendarScreen() {
             val count = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
             val t = gregMonths[cal.get(Calendar.MONTH)] + " " +
                 toArabicDigits(cal.get(Calendar.YEAR)) + " م"
-            t to (0 until count).map { cal.timeInMillis + it * 86400000L }
+            t to (0 until count).map { noonMillis(cal.timeInMillis) + it * 86400000L }
         }
     }
     val firstWeekday = remember(days) {
@@ -634,8 +631,8 @@ fun DualCalendarScreen() {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        state = androidx.compose.runtime.saveable.rememberSaveable(key = "SectionsV38-list-3", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -672,41 +669,46 @@ fun DualCalendarScreen() {
         item {
             val cells: List<Long?> = List(firstWeekday) { null } + days
             LazyVerticalGrid(
-                columns = GridCells.Fixed(7),
-                modifier = Modifier.fillMaxWidth().height(360.dp),
+                state = androidx.compose.runtime.saveable.rememberSaveable(key = "SectionsV38-grid-1", saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) { androidx.compose.foundation.lazy.grid.LazyGridState() },                columns = GridCells.Fixed(7),
+                modifier = Modifier.fillMaxWidth().height(392.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 items(cells) { millis ->
                     if (millis == null) {
-                        Box(Modifier.height(52.dp))
+                        Box(Modifier.height(58.dp))
                     } else {
                         val greg = Calendar.getInstance().apply { timeInMillis = millis }
                         val hij = umalqura().apply { timeInMillis = millis }
                         val gDay = greg.get(Calendar.DAY_OF_MONTH)
                         val hDay = hij.get(android.icu.util.Calendar.DAY_OF_MONTH)
-                        val isToday = absDay(millis - todayMillis) == 0L
+                        val isToday = millis == todayMillis
                         val isSelected = selectedMillis == millis
                         Box(
-                            modifier = Modifier.height(52.dp)
+                            modifier = Modifier.height(58.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(when {
                                     isToday -> MaterialTheme.colorScheme.primary
                                     isSelected -> MaterialTheme.colorScheme.primaryContainer
                                     else -> MaterialTheme.colorScheme.surfaceVariant
                                 })
+                                .border(
+                                    width = if (isSelected) 2.dp else 0.dp,
+                                    color = Color(0xFFC9A227),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
                                 .clickable { selectedMillis = millis }
                                 .padding(3.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(toArabicDigits(if (hijriTab) hDay else gDay),
-                                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 18.sp,
                                     color = if (isToday)
                                         MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurface)
                                 Text(toArabicDigits(if (hijriTab) gDay else hDay),
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp, lineHeight = 13.sp,
                                     color = if (isToday)
                                         MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -716,7 +718,7 @@ fun DualCalendarScreen() {
                 }
             }
             Text("الرقم الكبير ${if (hijriTab) "هجري" else "ميلادي"} والصغير " +
-                "${if (hijriTab) "ميلادي" else "هجري"} • اليوم الحالي مميز باللون",
+                "${if (hijriTab) "ميلادي" else "هجري"} • الأخضر اليوم الحالي • الذهبي اليوم المختار",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -748,8 +750,8 @@ fun DualCalendarScreen() {
                         shareText(context,
                             "حدث في مثل هذا اليوم\n$dateLine\n" +
                                 (event ?: "لا حدث مسجل عندنا في هذا اليوم.") +
-                                "\n— فارس",
-                            "مشاركة من فارس")
+                                "\n— محراب",
+                            "مشاركة من محراب")
                     }) { Text("مشاركة البطاقة") }
                     Text("التواريخ الهجرية بأم القرى وقد تختلف بثبوت الشهر في بلدك.",
                         style = MaterialTheme.typography.labelSmall,
@@ -760,5 +762,9 @@ fun DualCalendarScreen() {
     }
 }
 
-private fun absDay(diffMillis: Long): Long =
-    kotlin.math.abs(diffMillis) / 86400000L
+private fun noonMillis(millis: Long): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis

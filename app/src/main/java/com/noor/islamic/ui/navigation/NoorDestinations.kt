@@ -16,7 +16,7 @@ enum class NoorTab(
     val title: String,
     val icon: ImageVector
 ) {
-    HOME("home", "الرئيسية", "فارس", Icons.Rounded.Home),
+    HOME("home", "الرئيسية", "محراب", Icons.Rounded.Home),
     QURAN("quran", "المصحف", "المصحف الشريف", Icons.Rounded.AutoStories),
     TAFSIR("tafsir", "التفسير", "التفسير الميسر", Icons.Rounded.Book),
     PRAYER("prayer", "المؤذن", "المؤذن ومواقيت الصلاة", Icons.Rounded.Mosque),

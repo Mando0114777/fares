@@ -2,6 +2,8 @@ package com.noor.islamic.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,19 +57,21 @@ import org.json.JSONArray
 
 /** التفسير في خلية لوحده: التفسير الميسر كاملًا أوفلاين، سورة سورة وآية آية. */
 @Composable
-fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
+fun TafsirScreen(onBookmarkPage: (Int, Int, Int) -> Unit = { _, _, _ -> }) {
     val context = LocalContext.current
     val allSurahs = remember { DataRepository.quran(context) }
-    val tafsir = remember {
-        val text = context.assets.open("tafsir.json").bufferedReader().use { it.readText() }
-        val arr = JSONArray(text)
-        List(arr.length()) { i ->
-            val inner = arr.getJSONArray(i)
-            List(inner.length()) { j -> inner.getString(j) }
+    val tafsir by androidx.compose.runtime.produceState<List<List<String>>>(emptyList()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val text = context.assets.open("tafsir.json").bufferedReader().use { it.readText() }
+            val arr = JSONArray(text)
+            List(arr.length()) { i ->
+                val inner = arr.getJSONArray(i)
+                List(inner.length()) { j -> inner.getString(j) }
+            }
         }
     }
-    var query by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<Int?>(null) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var selectedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     val selected = selectedId?.let { id -> allSurahs.firstOrNull { it.id == id } }
 
     // رجوع التلفون: من تفسير السورة لقائمة السور
@@ -80,22 +88,29 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
     val ayahReciters = listOf(
         "المنشاوي" to "Minshawy_Murattal_128kbps"
     )
-    var ayahReciter by remember { mutableStateOf(0) }
-    val ayahPlayer = remember { MediaPlayer() }
-    DisposableEffect(Unit) { onDispose { runCatching { ayahPlayer.release() } } }
+    var ayahReciter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var ayahPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { runCatching { ayahPlayer?.release() } } }
 
     if (selected == null) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = androidx.compose.runtime.saveable.rememberSaveable(key = "TafsirScreen-list-1", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Text(
-                    "التفسير الميسر • اختر سورة",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface).padding(horizontal = 18.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("التفسير الميسر", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("اختر سورة", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 8.dp))
+                }
             }
             item {
                 OutlinedTextField(
@@ -105,38 +120,57 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                     placeholder = { Text("ابحث باسم السورة أو رقمها...") }
                 )
             }
+            val normalizedQuery = normalizeIndexQuery(query)
             items(allSurahs.filter {
-                query.isBlank() || it.name.contains(query.trim()) ||
-                    it.id.toString() == query.trim()
+                normalizedQuery.isBlank() ||
+                    normalizeIndexQuery(it.name).contains(normalizedQuery) ||
+                    it.id.toString() == normalizedQuery
             }, key = { it.id }) { surah ->
                 NoorSurfaceCard(
                     modifier = Modifier.fillMaxWidth().clickable { selectedId = surah.id }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("سورة ${surah.name}", style = MaterialTheme.typography.titleMedium)
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .border(1.dp, Color(0xFFC5A059), RoundedCornerShape(13.dp)),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
                             Text(
-                                "${toArabicDigits(surah.ayahs.size)} آية • تفسيرها الميسر كامل",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                toArabicDigits(surah.id),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
                             )
                         }
-                        Text(
-                            surah.name,
-                            fontFamily = MushafFontFamily,
-                            fontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "سورة ${surah.name}",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1
+                            )
+                            Text(
+                                "${surah.revelationType} • ${toArabicDigits(surah.ayahs.size)} آية • " +
+                                    "صفحة ${toArabicDigits(DataRepository.surahStartPages[surah.id - 1])} • " +
+                                    "الجزء ${toArabicDigits(DataRepository.juzOfPage(DataRepository.surahStartPages[surah.id - 1]))}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }
         }
     } else {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = androidx.compose.runtime.saveable.rememberSaveable(key = "TafsirScreen-list-2", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -216,14 +250,18 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                                 )
                             }
                             IconButton(onClick = {
-                                onBookmarkAyah(selected.id, ayah.number)
+                                val firstOnPage = selected.ayahs
+                                    .firstOrNull { it.page == ayah.page } ?: ayah
+                                onBookmarkPage(ayah.page, selected.id, firstOnPage.number)
                                 Toast.makeText(
-                                    context, "تم حفظ موضع القراءة", Toast.LENGTH_SHORT
+                                    context,
+                                    "🔖 اتحفظت صفحة " + toArabicDigits(ayah.page),
+                                    Toast.LENGTH_SHORT
                                 ).show()
                             }) {
                                 Icon(
                                     Icons.Rounded.Bookmark,
-                                    contentDescription = "حفظ موضع القراءة",
+                                    contentDescription = "حفظ صفحة الآية",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -233,12 +271,12 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                                 ) as android.content.ClipboardManager
                                 clip.setPrimaryClip(
                                     android.content.ClipData.newPlainText(
-                                        "فارس",
+                                        "محراب",
                                         ayah.text + "\nالتفسير الميسر: " +
                                             (tafsir.getOrNull(selected.id - 1)
                                                 ?.getOrNull(ayah.number - 1) ?: "") +
                                             "\nسورة " + selected.name + " آية " +
-                                            ayah.number + " — فارس"
+                                            ayah.number + " — محراب"
                                     )
                                 )
                                 Toast.makeText(context, "تم النسخ", Toast.LENGTH_SHORT).show()
@@ -260,12 +298,12 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                                             (tafsir.getOrNull(selected.id - 1)
                                                 ?.getOrNull(ayah.number - 1) ?: "") +
                                             "\nسورة " + selected.name + " آية " +
-                                            ayah.number + " — فارس"
+                                            ayah.number + " — محراب"
                                     )
                                 }
                                 context.startActivity(
                                     android.content.Intent.createChooser(
-                                        share, "مشاركة من فارس"
+                                        share, "مشاركة من محراب"
                                     )
                                 )
                             }) {
@@ -287,10 +325,11 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                                     ayahReciters[ayahReciter].second + "/" +
                                     "%03d%03d.mp3".format(selected.id, ayah.number)
                                 runCatching {
-                                    ayahPlayer.reset()
-                                    ayahPlayer.setDataSource(url)
-                                    ayahPlayer.setOnPreparedListener { it.start() }
-                                    ayahPlayer.setOnErrorListener { _, _, _ ->
+                                    val player = ayahPlayer ?: MediaPlayer().also { ayahPlayer = it }
+                                    player.reset()
+                                    player.setDataSource(url)
+                                    player.setOnPreparedListener { it.start() }
+                                    player.setOnErrorListener { _, _, _ ->
                                         Toast.makeText(
                                             context,
                                             "تعذر تشغيل صوت الآية — تأكد من الإنترنت",
@@ -298,7 +337,7 @@ fun TafsirScreen(onBookmarkAyah: (Int, Int) -> Unit = { _, _ -> }) {
                                         ).show()
                                         true
                                     }
-                                    ayahPlayer.prepareAsync()
+                                    player.prepareAsync()
                                 }
                             }) {
                                 Icon(

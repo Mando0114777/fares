@@ -33,6 +33,8 @@ class QiblaSensorManager(context: Context) : SensorEventListener {
     private var hasGravity = false
     private var hasMag = false
     private var smoothedAzimuth = 0f
+    private var lastEmitMillis = 0L
+    private var lastEmittedAzimuth = -999f
 
     private val _state = MutableStateFlow(
         CompassState(hasHardwareSensor = rotationSensor != null || (accelSensor != null && magSensor != null))
@@ -41,10 +43,10 @@ class QiblaSensorManager(context: Context) : SensorEventListener {
 
     fun start() {
         if (rotationSensor != null) {
-            sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+            sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_NORMAL)
         } else if (accelSensor != null && magSensor != null) {
-            sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_UI)
-            sensorManager.registerListener(this, magSensor, SensorManager.SENSOR_DELAY_UI)
+            sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager.registerListener(this, magSensor, SensorManager.SENSOR_DELAY_NORMAL)
         }
     }
 
@@ -78,7 +80,15 @@ class QiblaSensorManager(context: Context) : SensorEventListener {
         if (rawAzimuth != null) {
             val normalized = (rawAzimuth + 360f) % 360f
             smoothedAzimuth = smoothAngle(smoothedAzimuth, normalized, alpha = 0.18f)
-            _state.value = _state.value.copy(azimuthDegrees = smoothedAzimuth)
+            // تخفيف المعالج: لا تحديث واجهة إلا كل 100ms وعند تغير فعلي
+            val now = android.os.SystemClock.elapsedRealtime()
+            var delta = kotlin.math.abs(smoothedAzimuth - lastEmittedAzimuth) % 360f
+            if (delta > 180f) delta = 360f - delta
+            if (now - lastEmitMillis >= 100L && delta >= 0.3f) {
+                lastEmitMillis = now
+                lastEmittedAzimuth = smoothedAzimuth
+                _state.value = _state.value.copy(azimuthDegrees = smoothedAzimuth)
+            }
         }
     }
 

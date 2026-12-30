@@ -2,6 +2,7 @@ package com.noor.islamic.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,6 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -59,23 +65,23 @@ import com.noor.islamic.ui.theme.LocalNoorColors
 import com.noor.islamic.ui.theme.QuranFontFamily
 
 @Composable
-fun AdhkarScreen(section: String? = null) {
+fun AdhkarScreen(section: String? = null, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val adhkarCategories = remember { DataRepository.adhkar(context) }
     val extra = LocalNoorColors.current
     val haptic = LocalHapticFeedback.current
-    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
-    var adhkarQuery by remember { mutableStateOf("") }
-    var showTasbih by remember(section) { mutableStateOf(section == "tasbih") }
-    var showAsma by remember(section) { mutableStateOf(section == "asma") }
-    var showDuas by remember(section) { mutableStateOf(section == "duas") }
-    var showRuqyah by remember(section) { mutableStateOf(section == "ruqyah") }
-    var showKids by remember(section) { mutableStateOf(section == "kids") }
-    var showHisn by remember { mutableStateOf(false) }
-    var ttsSpeed by remember { mutableStateOf(1f) }
-    val ruqyah = remember {
+    var selectedCategoryId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var adhkarQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var showTasbih by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(section == "tasbih") }
+    var showAsma by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(section == "asma") }
+    var showDuas by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(section == "duas") }
+    var showRuqyah by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(section == "ruqyah") }
+    var showKids by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(section == "kids") }
+    var showHisn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val ruqyah by androidx.compose.runtime.produceState<List<List<String>>>(emptyList()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val arr = org.json.JSONArray(
-            context.assets.open("ruqyah.json").bufferedReader().readText()
+            context.assets.open("ruqyah.json").bufferedReader().use { it.readText() }
         )
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -84,25 +90,30 @@ fun AdhkarScreen(section: String? = null) {
                 o.getString("text"), o.getString("source")
             )
         }
+        }
     }
-    var duaQuery by remember { mutableStateOf("") }
-    val duas = remember {
+    var duaQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val duas by androidx.compose.runtime.produceState<List<List<String>>>(emptyList()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val arr = org.json.JSONArray(
-            context.assets.open("duas.json").bufferedReader().readText()
+            context.assets.open("duas.json").bufferedReader().use { it.readText() }
         )
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             listOf(o.getString("cat"), o.getString("text"), o.getString("source"), o.optString("audio"))
         }
+        }
     }
-    var asmaQuery by remember { mutableStateOf("") }
-    val asma = remember {
+    var asmaQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val asma by androidx.compose.runtime.produceState<List<Triple<Int, String, String>>>(emptyList()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val arr = org.json.JSONArray(
-            context.assets.open("asma.json").bufferedReader().readText()
+            context.assets.open("asma.json").bufferedReader().use { it.readText() }
         )
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Triple(o.getInt("n"), o.getString("name"), o.getString("meaning"))
+        }
         }
     }
     val dhikrCounts = remember { mutableStateMapOf<String, Int>() }
@@ -140,7 +151,7 @@ fun AdhkarScreen(section: String? = null) {
             val category = adhkarCategories.firstOrNull { it.id == selectedCategoryId }
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = androidx.compose.runtime.saveable.rememberSaveable(key = "AdhkarScreen-list-1", saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() },                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -401,7 +412,7 @@ fun AdhkarScreen(section: String? = null) {
                             }
                         }
                     }
-                    item { TasbihCard() }
+                    item { TasbihCard(onBack = if (section == "tasbih") onBack else ({ showTasbih = false })) }
                 }
                 if (showAsma) {
                     item {
@@ -497,8 +508,8 @@ fun AdhkarScreen(section: String? = null) {
                                             ) as android.content.ClipboardManager
                                             clip.setPrimaryClip(
                                                 android.content.ClipData.newPlainText(
-                                                    "فارس", text + "\n" + source +
-                                                        " — فارس"
+                                                    "محراب", text + "\n" + source +
+                                                        " — محراب"
                                                 )
                                             )
                                             android.widget.Toast.makeText(
@@ -516,12 +527,12 @@ fun AdhkarScreen(section: String? = null) {
                                                 type = "text/plain"
                                                 putExtra(
                                                     android.content.Intent.EXTRA_TEXT,
-                                                    text + "\n" + source + " — فارس"
+                                                    text + "\n" + source + " — محراب"
                                                 )
                                             }
                                             context.startActivity(
                                                 android.content.Intent.createChooser(
-                                                    share, "مشاركة من فارس"
+                                                    share, "مشاركة من محراب"
                                                 )
                                             )
                                         },
@@ -571,8 +582,8 @@ fun AdhkarScreen(section: String? = null) {
                                             ) as android.content.ClipboardManager
                                             clip.setPrimaryClip(
                                                 android.content.ClipData.newPlainText(
-                                                    "فارس",
-                                                    item[2] + "\n" + item[3] + " — فارس"
+                                                    "محراب",
+                                                    item[2] + "\n" + item[3] + " — محراب"
                                                 )
                                             )
                                             android.widget.Toast.makeText(
@@ -619,6 +630,92 @@ fun AdhkarScreen(section: String? = null) {
                 }
                 if (showKids) {
                     item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                                    .background(Brush.linearGradient(listOf(Color(0xFF2563EB), Color(0xFF7C3AED))))
+                                    .padding(20.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(30.dp))
+                                        Text("ركن الأطفال المسلم", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text("تعلّم الوضوء والصلاة بطريقة سهلة وممتعة!", color = Color(0xFFDBEAFE), fontSize = 15.sp)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                listOf(
+                                    Triple("تعليم الوضوء", "بالصور والخطوات", Icons.Rounded.WaterDrop),
+                                    Triple("تعليم الصلاة", "خطوة بخطوة", Icons.Rounded.Mosque)
+                                ).forEach { (title, sub, icon) ->
+                                    Box(
+                                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                                            .background(Color.White)
+                                            .border(1.5.dp, Color(0xFFBAE6FD), RoundedCornerShape(24.dp))
+                                            .padding(vertical = 20.dp, horizontal = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(icon, contentDescription = title,
+                                                tint = if (title.contains("الوضوء")) Color(0xFF0284C7) else Color(0xFFD97706),
+                                                modifier = Modifier.size(52.dp))
+                                            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E3A8A))
+                                            Text(sub, color = Color(0xFF94A3B8), fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            var duaDone by remember { mutableStateOf(false) }
+                            var quizAnswer by remember { mutableStateOf<Int?>(null) }
+                            NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("دعاء الصباح للصغار", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0369A1))
+                                    Text("«أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ.»",
+                                        fontFamily = QuranFontFamily, fontSize = 20.sp, lineHeight = 36.sp)
+                                    Button(
+                                        onClick = { duaDone = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD4AF37), contentColor = Color(0xFF422006)),
+                                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(if (duaDone) "أحسنت! كسبت نجمة" else "حفظت الدعاء", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("سؤال اليوم", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6D28D9))
+                                    Text("كم عدد أركان الإسلام؟", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(3, 5, 7).forEach { n ->
+                                            val chosen = quizAnswer == n
+                                            Box(
+                                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                                    .background(when {
+                                                        chosen && n == 5 -> Color(0xFFBBF7D0)
+                                                        chosen -> Color(0xFFFECACA)
+                                                        else -> Color(0xFFF1F5F9)
+                                                    })
+                                                    .clickable { quizAnswer = n }
+                                                    .padding(vertical = 12.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(toArabicDigits(n) + " أركان", fontWeight = FontWeight.Bold,
+                                                    color = if (chosen && n == 5) Color(0xFF166534) else Color(0xFF334155))
+                                            }
+                                        }
+                                    }
+                                    if (quizAnswer != null) Text(
+                                        if (quizAnswer == 5) "إجابة صحيحة! بارك الله فيك" else "حاول مرة أخرى يا بطل",
+                                        color = if (quizAnswer == 5) Color(0xFF166534) else Color(0xFFB91C1C),
+                                        fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    item {
                         var stars by remember { mutableStateOf(0) }
                         var pickedLetter by remember { mutableStateOf("") }
                         NoorSurfaceCard(modifier = Modifier.fillMaxWidth()) {
@@ -627,24 +724,24 @@ fun AdhkarScreen(section: String? = null) {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    "⭐ نجومي وتشجيعي",
+                                    "نجومي وتشجيعي",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     if (stars == 0) "كل ما تتعلم خطوة أو تقرأ سورة، دوس الزر واكسب نجمة!"
-                                    else "أحسنت يا بطل! عندك " + toArabicDigits(stars) + " نجمة ⭐",
+                                    else "أحسنت يا بطل! عندك " + toArabicDigits(stars) + " نجمة",
                                     fontSize = 20.sp, lineHeight = 32.sp
                                 )
-                                Text("⭐".repeat(stars.coerceAtMost(10)), fontSize = 28.sp)
+                                Text("★".repeat(stars.coerceAtMost(10)), fontSize = 28.sp)
                                 Button(
                                     onClick = { if (stars < 10) stars++ },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("تعلمت خطوة جديدة ⭐") }
+                                ) { Text("تعلمت خطوة جديدة") }
                                 Text(
-                                    "🔤 الحروف القرآنية — دوس أي حرف",
+                                    "الحروف القرآنية — دوس أي حرف",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
@@ -663,7 +760,9 @@ fun AdhkarScreen(section: String? = null) {
                                                             Color(0xFFE0B45C)
                                                         else Color(0xFFEFF6FF)
                                                     )
-                                                    .clickable { pickedLetter = letter },
+                                                    .clickable {
+                                                        pickedLetter = letter
+                                                    },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -677,22 +776,81 @@ fun AdhkarScreen(section: String? = null) {
                                 }
                                 if (pickedLetter.isNotEmpty()) {
                                     Text(
-                                        "حرف «" + pickedLetter + "» — قوله بصوت عالٍ ودور عليه في سورة الفاتحة 🎉",
+                                        "حرف «" + pickedLetter + "» — ردده بصوت عالٍ، ودور عليه في سورة الفاتحة، واسمع الحروف كلها بالزر اللي تحت",
                                         fontSize = 19.sp, lineHeight = 30.sp
                                     )
                                 }
+                                Button(
+                                    onClick = {
+                                        com.noor.islamic.audio.GlobalAudio.playRawQueue(
+                                            context = context,
+                                            resIds = listOf(R.raw.kids_alphabet),
+                                            labels = listOf("الحروف كلها"),
+                                            title = "الحروف القرآنية",
+                                            reciter = "تسجيل بشري"
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("اسمع الحروف كلها") }
                                 Text(
-                                    "📖 قصار السور — اقرأ وردد",
+                                    "قصار السور — اقرأ وردد",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "الفاتحة • الإخلاص • الفلق • الناس — اقرأها من المصحف ورددها ثلاث مرات.",
+                                    "اسمع السورة بصوت مشاري راشد العفاسي وردد معه، " +
+                                        "الصوت يعمل دون إنترنت.",
                                     fontSize = 19.sp, lineHeight = 30.sp
                                 )
+                                // قصار السور صوتًا من ملفات العفاسي المضمّنة أوفلاين
+                                // بمعرّفات الموارد مباشرة لا بروابط اسم، حتى تعمل دائمًا
+                                listOf(
+                                    Triple("الفاتحة", 1, listOf(
+                                        R.raw.afasy_001001, R.raw.afasy_001002, R.raw.afasy_001003,
+                                        R.raw.afasy_001004, R.raw.afasy_001005, R.raw.afasy_001006,
+                                        R.raw.afasy_001007)),
+                                    Triple("الإخلاص", 112, listOf(
+                                        R.raw.afasy_112001, R.raw.afasy_112002,
+                                        R.raw.afasy_112003, R.raw.afasy_112004)),
+                                    Triple("الفلق", 113, listOf(
+                                        R.raw.afasy_113001, R.raw.afasy_113002, R.raw.afasy_113003,
+                                        R.raw.afasy_113004, R.raw.afasy_113005)),
+                                    Triple("الناس", 114, listOf(
+                                        R.raw.afasy_114001, R.raw.afasy_114002, R.raw.afasy_114003,
+                                        R.raw.afasy_114004, R.raw.afasy_114005, R.raw.afasy_114006))
+                                ).forEach { (name, surah, resIds) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "سورة " + name,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Button(onClick = {
+                                            com.noor.islamic.audio.GlobalAudio
+                                                .playRawQueue(
+                                                    context = context,
+                                                    resIds = resIds,
+                                                    labels = resIds.indices.map {
+                                                        "آية " + (it + 1)
+                                                    },
+                                                    title = "سورة " + name,
+                                                    reciter = "مشاري راشد العفاسي",
+                                                    surahId = surah
+                                                )
+                                        }) { Text("استمع وردد") }
+                                    }
+                                }
+                                TextButton(onClick = {
+                                    com.noor.islamic.audio.GlobalAudio.close(context)
+                                }) { Text("إيقاف الصوت") }
                                 Text(
-                                    "🌙 نشاط اليوم: صلِّ ركعتين مع بابا أو ماما، واقرأ سورة الإخلاص ثلاث مرات، ثم اكسب نجمة جديدة!",
+                                    "نشاط اليوم: صلِّ ركعتين مع بابا أو ماما، واقرأ سورة الإخلاص ثلاث مرات، ثم اكسب نجمة جديدة!",
                                     fontSize = 19.sp, lineHeight = 30.sp
                                 )
                             }
@@ -804,6 +962,19 @@ fun AdhkarScreen(section: String? = null) {
                                     fontFamily = QuranFontFamily,
                                     fontSize = 20.sp, lineHeight = 38.sp
                                 )
+                                Button(
+                                    onClick = {
+                                        com.noor.islamic.audio.GlobalAudio.playRawQueue(
+                                            context = context,
+                                            resIds = listOf(R.raw.dhikr_arba),
+                                            labels = listOf("أذكار سهلة"),
+                                            title = "أذكار سهلة للأطفال",
+                                            reciter = "ذكر"
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("اسمع الأذكار وردد") }
                             }
                         }
                     }
@@ -895,7 +1066,7 @@ private fun dhikrVirtue(phrase: String): String = when {
  * هدف وإعادة واهتزاز وعدّ صوتي بالتعرف على الكلام. بلا خرز.
  */
 @Composable
-private fun TasbihCard() {
+private fun TasbihCard(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val prefs = remember {
@@ -1000,8 +1171,19 @@ private fun TasbihCard() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("المسبحة", style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary)
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("رجوع ←", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onBack() }.padding(4.dp))
+                Text("المسبحة الإلكترونية", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("تصفير", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { reset() }.padding(4.dp))
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(phrases.indices.toList()) { i ->
                     FilterChip(
@@ -1018,15 +1200,13 @@ private fun TasbihCard() {
             Box(
                 modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(
-                        LocalNoorColors.current.goldSoft,
-                        LocalNoorColors.current.gold.copy(alpha = 0.35f),
-                        LocalNoorColors.current.goldSoft)))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, LocalNoorColors.current.border, RoundedCornerShape(50))
                     .padding(vertical = 10.dp, horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(phrases[phraseIndex], fontFamily = QuranFontFamily,
-                    fontSize = 34.sp, lineHeight = 48.sp,
+                    fontSize = 26.sp, lineHeight = 38.sp,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -1084,11 +1264,9 @@ private fun TasbihCard() {
                     }
                 }
                 Box(
-                    modifier = Modifier.size(220.dp).clip(CircleShape)
-                        .background(Brush.radialGradient(
-                            if (done) listOf(extraColors.gold, extraColors.gold.copy(alpha = 0.75f))
-                            else listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
-                                MaterialTheme.colorScheme.primary))),
+                    modifier = Modifier.size(238.dp).clip(CircleShape)
+                        .background(if (done) Color(0xFFB8912A) else Color(0xFF064E3B))
+                        .border(10.dp, Color(0xFF8A8B5C), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally,
@@ -1101,12 +1279,14 @@ private fun TasbihCard() {
                                 toArabicDigits((target - count).coerceAtLeast(0)),
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge)
-                        Text("اضغط للعد", color = Color.White.copy(alpha = 0.85f),
+                        Text("اضغط للتسبيح", color = Color.White.copy(alpha = 0.85f),
                             style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
 
+            Text("إجمالي تسبيحات اليوم: " + toArabicDigits(todayTotal),
+                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf(33, 100, 500, 1000)) { t ->
                     FilterChip(

@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- هلال أبيض لأيقونة الإشعارات الصغيرة -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M20.5,15.5 A9.5,9.5 0 1,1 8.5,3.5 A7.6,7.6 0 1,0 20.5,15.5 Z"/>
+</vector>

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="emerald_deep">#073D2C</color>
-    <color name="emerald_primary">#0D5C43</color>
-    <color name="gold_accent">#E4C35A</color>
-    <color name="cream_bg">#F6F4EC</color>
+    <color name="emerald_deep">#064E3B</color>
+    <color name="emerald_primary">#059669</color>
+    <color name="gold_accent">#D4AF37</color>
+    <color name="cream_bg">#FBF8F1</color>
     <color name="white">#FFFFFF</color>
+    <color name="icon_navy">#064E3B</color>
 </resources>

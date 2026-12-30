@@ -13,8 +13,8 @@ android {
         applicationId = "com.noor.islamic"
         minSdk = 24
         targetSdk = 35
-        versionCode = 38
-        versionName = "3.17.0"
+        versionCode = 62
+        versionName = "3.41.0"
 
         vectorDrawables {
             useSupportLibrary = true

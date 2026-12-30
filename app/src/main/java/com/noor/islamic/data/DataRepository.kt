@@ -8,6 +8,7 @@ import org.json.JSONObject
  *  Mushaf page images and 345 adhkar in 135 categories. */
 object DataRepository {
     private var quranCache: List<SurahData>? = null
+    private var layoutCache: Map<Int, List<List<IntArray>>>? = null
     private var adhkarCache: List<DhikrCategory>? = null
     private val hadithCache = mutableMapOf<String, List<HadithItem>>()
 
@@ -30,11 +31,22 @@ object DataRepository {
         val out = ArrayList<HadithItem>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val n = o.optInt("n", i + 1)
+            // أرقام بعض أحاديث البخاري كسرية (402.2)؛ نحفظها كما هي
+            // حتى لا تتكرر المفاتيح ولا تختلط المفضلة والترجمة.
+            val rawNumber = o.opt("n")?.toString()?.removeSuffix(".0") ?: (i + 1).toString()
+            val arabicNumber = rawNumber.map { ch ->
+                if (ch in '0'..'9') ('٠'.code + (ch.code - '0'.code)).toChar()
+                else if (ch == '.') '٫' else ch
+            }.joinToString("")
+            val cleanText = o.getString("t")
+                .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+                .replace(Regex("<[^>]+>"), "")
+                .trim()
             out.add(HadithItem(
-                id = "${col.id}_$n",
-                text = o.getString("t"),
-                category = "حديث رقم $n",
+                id = "${col.id}_${i + 1}_$rawNumber",
+                numberLabel = rawNumber,
+                text = cleanText,
+                category = "حديث رقم $arabicNumber",
                 collection = col.title,
                 source = col.title
             ))
@@ -42,8 +54,32 @@ object DataRepository {
         hadithCache[col.id] = out
         return out
     }
+    /**
+     * ترحيل مفضلة الأحاديث من معرفات النسخ القديمة
+     * (bukhari_402) إلى الحالية (bukhari_402_402) بمطابقة رقم
+     * الحديث الدقيق كما هو، بما فيه الكسري (402.2). الرقم الصحيح
+     * وحده لا يطابق الكسري حتى لا تختلط أحاديث مختلفة. المعرف
+     * غير المعروف يبقى كما هو فلا تضيع مفضلة.
+     */
+    fun migrateLegacyHadithFavoriteIds(
+        context: Context,
+        ids: Set<String>
+    ): Set<String> {
+        val legacyPattern = Regex("^(bukhari|muslim|nawawi|qudsi)_(\\d+(?:\\.\\d+)?)$")
+        if (ids.none { legacyPattern.matches(it) }) return ids
+        val byLegacy = HashMap<String, String>()
+        for (col in hadithCollections) {
+            for (item in hadiths(context, col.id)) {
+                byLegacy[col.id + "_" + item.numberLabel] = item.id
+            }
+        }
+        return ids.mapTo(LinkedHashSet()) { id ->
+            if (legacyPattern.matches(id)) byLegacy[id] ?: id else id
+        }
+    }
+
     /** البسملة كما هي في نص المصحف المدمج، تُعرض سطرًا لوحدها قبل آيات السورة. */
-    const val BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
+    const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
 
     /**
      * نص الآية للعرض: أول آية في كل سورة (عدا الفاتحة فبسملتها آية، والتوبة بلا بسملة)
@@ -78,6 +114,39 @@ object DataRepository {
         return out
     }
 
+    /**
+     * خريطة أسطر صفحات المصحف المدني (mushaf_layout.json): لكل صفحة أسطرها،
+     * وكل سطر مقاطع [سورة، آية، أول كلمة، آخر كلمة] بمواضع كلمات نصنا المدمج.
+     * اشتُقت من بيانات مواضع الكلمات في Quran.com (mushaf=5) وطُوبقت كلمة كلمة
+     * مع quran.json في الصفحات ٦٠٤ كلها؛ لا تغيّر النص ولا ترقيم الصفحات.
+     */
+    fun mushafLayout(context: Context): Map<Int, List<List<IntArray>>> {
+        layoutCache?.let { return it }
+        val out = HashMap<Int, List<List<IntArray>>>()
+        runCatching {
+            val root = JSONObject(
+                context.assets.open("mushaf_layout.json").bufferedReader().use { it.readText() }
+            )
+            val pages = root.getJSONObject("pages")
+            for (key in pages.keys()) {
+                val linesArr = pages.getJSONArray(key)
+                val lines = ArrayList<List<IntArray>>(linesArr.length())
+                for (i in 0 until linesArr.length()) {
+                    val segsArr = linesArr.getJSONArray(i)
+                    val segs = ArrayList<IntArray>(segsArr.length())
+                    for (j in 0 until segsArr.length()) {
+                        val a = segsArr.getJSONArray(j)
+                        segs.add(intArrayOf(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3)))
+                    }
+                    lines.add(segs)
+                }
+                out[key.toInt()] = lines
+            }
+        }
+        layoutCache = out
+        return out
+    }
+
     /** First Mushaf page of each surah (Madani 604-page layout), index 0 = Al-Fatiha. */
     val surahStartPages = listOf(
         1, 2, 50, 77, 106, 128, 151, 177, 187, 208, 221, 235, 249, 255, 262, 267, 282, 293,
@@ -96,6 +165,22 @@ object DataRepository {
     )
 
     fun juzOfPage(page: Int): Int = juzStartPages.count { it <= page }.coerceIn(1, 30)
+
+    /**
+     * الصفحة المحفوظة فعليًا: رقم الصفحة الجديد إن وجد، وإلا تحويل علامة
+     * الآية من النسخ القديمة إلى صفحة تلك الآية.
+     */
+    fun effectiveBookmarkPage(context: Context, preferences: AppPreferences): Int? {
+        preferences.bookmarkPage?.let { return it }
+        if (!preferences.hasLegacyBookmark) return null
+        return quran(context)
+            .firstOrNull { it.id == preferences.lastReadSurahId }
+            ?.ayahs?.firstOrNull { it.number == preferences.lastReadAyah }?.page
+    }
+
+    /** أول سورة تظهر آياتها في صفحة المصحف. */
+    fun surahAtPage(context: Context, page: Int): SurahData? =
+        quran(context).firstOrNull { surah -> surah.ayahs.any { it.page == page } }
 
     fun adhkar(context: Context): List<DhikrCategory> {
         adhkarCache?.let { return it }

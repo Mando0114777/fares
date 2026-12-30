@@ -72,7 +72,12 @@ object PrayerTimeCalculator {
         val dhuhr = midday
         val asr = midday + asrOffset
         val maghrib = midday + sunriseOffset
-        val isha = method.ishaFixedMinutesAfterMaghrib?.let { mins ->
+        // أم القرى: العشاء بعد المغرب ٩٠ دقيقة، وفي رمضان ١٢٠ دقيقة
+        // وفق الشهر الهجري المحسوب (تقويم أم القرى) لتاريخ اليوم نفسه.
+        val ishaFixedMinutes = if (method == CalculationMethod.UMM_AL_QURA &&
+            isRamadanUmmAlQura(year, month, day)
+        ) 120 else method.ishaFixedMinutesAfterMaghrib
+        val isha = ishaFixedMinutes?.let { mins ->
             maghrib + (mins / 60.0)
         } ?: (midday + sunAngleTime(method.ishaAngle, calcLat, decl))
 
@@ -172,6 +177,13 @@ object PrayerTimeCalculator {
         val rem = s % 60
         return "%02d:%02d:%02d".format(java.util.Locale.US, h, m, rem)
     }
+
+    /** هل التاريخ الميلادي في شهر رمضان بتقويم أم القرى؟ */
+    private fun isRamadanUmmAlQura(year: Int, month: Int, day: Int): Boolean =
+        runCatching {
+            java.time.chrono.HijrahDate.from(java.time.LocalDate.of(year, month, day))
+                .get(java.time.temporal.ChronoField.MONTH_OF_YEAR) == 9
+        }.getOrDefault(false)
 
     private fun julianDate(year: Int, month: Int, day: Int): Double {
         var y = year
